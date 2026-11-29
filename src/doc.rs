@@ -1,0 +1,892 @@
+//! The document thread: owns PDFium (not thread-safe) and every open document.
+//! The UI talks to it only through `Cmd` / `Res` channels, so it never blocks on rendering.
+
+use crossbeam_channel::{Receiver, Sender, unbounded};
+use egui::{Color32, ColorImage, Pos2, Rect, ViewportId, pos2};
+use pdfium_render::prelude::*;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+pub type DocId = u64;
+pub const TILE: u32 = 512;
+
+/// Device pixels per PDF point for zoom bucket `q` (steps of √2).
+pub fn bucket_scale(q: i32) -> f32 {
+    2f32.powf(q as f32 / 2.0)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct TileKey {
+    pub page: u32,
+    pub q: i32,
+    pub rot: u8,
+    pub tx: u32,
+    pub ty: u32,
+    pub ver: u32,
+}
+
+/// Page size in points as displayed (intrinsic /Rotate applied), plus the affine map from
+/// PDF page space (y up) to display space (origin top-left, y down).
+#[derive(Clone, Copy, Debug)]
+pub struct PageInfo {
+    pub w: f32,
+    pub h: f32,
+    m: [f32; 6],
+}
+
+impl PageInfo {
+    fn to_display(&self, x: f32, y: f32) -> Pos2 {
+        let [a, b, c, d, e, f] = self.m;
+        pos2(a * x + c * y + e, b * x + d * y + f)
+    }
+    fn to_page(&self, p: Pos2) -> (f32, f32) {
+        let [a, b, c, d, e, f] = self.m;
+        let det = a * d - b * c;
+        let (x, y) = (p.x - e, p.y - f);
+        ((d * x - c * y) / det, (a * y - b * x) / det)
+    }
+    fn rect_to_display(&self, r: &PdfRect) -> Rect {
+        Rect::from_two_pos(
+            self.to_display(r.left().value, r.bottom().value),
+            self.to_display(r.right().value, r.top().value),
+        )
+    }
+    fn rect_to_page(&self, r: Rect) -> PdfRect {
+        let (x0, y0) = self.to_page(r.min);
+        let (x1, y1) = self.to_page(r.max);
+        PdfRect::new_from_values(y0.min(y1), x0.min(x1), y0.max(y1), x0.max(x1))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct OutlineItem {
+    pub title: String,
+    pub depth: u8,
+    pub page: Option<u32>,
+}
+
+pub struct DocInfo {
+    pub pages: Vec<PageInfo>,
+    pub outline: Vec<OutlineItem>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Link {
+    Page(u32),
+    Uri(String),
+}
+
+/// Characters with their boxes in display space, plus links.
+#[derive(Default)]
+pub struct PageText {
+    pub chars: Vec<char>,
+    pub boxes: Vec<Rect>,
+    pub links: Vec<(Rect, Link)>,
+}
+
+#[derive(Clone, Debug)]
+pub enum AnnotOp {
+    Highlight {
+        rects: Vec<Rect>,
+        color: Color32,
+    },
+    Ink {
+        strokes: Vec<Vec<Pos2>>,
+        color: Color32,
+        width: f32,
+    },
+    Note {
+        at: Pos2,
+        text: String,
+    },
+    /// Hide the topmost markup annotation under a point (hidden, not deleted, so indices stay stable for undo).
+    Erase {
+        at: Pos2,
+    },
+    SetHidden {
+        index: usize,
+        hidden: bool,
+    },
+    DeleteLast,
+}
+
+pub enum Cmd {
+    Open {
+        id: DocId,
+        path: PathBuf,
+        password: Option<String>,
+    },
+    Close {
+        id: DocId,
+    },
+    Tile {
+        id: DocId,
+        key: TileKey,
+    },
+    Thumb {
+        id: DocId,
+        page: u32,
+        ver: u32,
+        rot: u8,
+    },
+    Text {
+        id: DocId,
+        page: u32,
+    },
+    Annot {
+        id: DocId,
+        page: u32,
+        op: AnnotOp,
+    },
+    Save {
+        id: DocId,
+        path: PathBuf,
+    },
+}
+
+pub enum Res {
+    Opened {
+        id: DocId,
+        info: DocInfo,
+    },
+    OpenFailed {
+        id: DocId,
+        err: String,
+        password: bool,
+    },
+    Tile {
+        id: DocId,
+        key: TileKey,
+        img: ColorImage,
+    },
+    Thumb {
+        id: DocId,
+        page: u32,
+        ver: u32,
+        rot: u8,
+        img: ColorImage,
+    },
+    Dropped {
+        id: DocId,
+        key: TileKey,
+    },
+    Text {
+        id: DocId,
+        page: u32,
+        text: PageText,
+    },
+    Annot {
+        id: DocId,
+        page: u32,
+        op: AnnotOp,
+        result: Result<Option<usize>, String>,
+    },
+    Saved {
+        id: DocId,
+        path: PathBuf,
+    },
+    SaveFailed {
+        id: DocId,
+        err: String,
+    },
+}
+
+impl Res {
+    pub fn id(&self) -> DocId {
+        match self {
+            Res::Opened { id, .. }
+            | Res::OpenFailed { id, .. }
+            | Res::Tile { id, .. }
+            | Res::Thumb { id, .. }
+            | Res::Dropped { id, .. }
+            | Res::Text { id, .. }
+            | Res::Annot { id, .. }
+            | Res::Saved { id, .. }
+            | Res::SaveFailed { id, .. } => *id,
+        }
+    }
+}
+
+/// Repaints every live window when a result is ready.
+#[derive(Clone)]
+pub struct Waker {
+    pub ctx: egui::Context,
+    pub viewports: Arc<Mutex<Vec<ViewportId>>>,
+}
+
+impl Waker {
+    fn wake(&self) {
+        for &v in self.viewports.lock().unwrap().iter() {
+            self.ctx.request_repaint_of(v);
+        }
+    }
+}
+
+pub fn spawn(waker: Waker) -> (Sender<Cmd>, Receiver<Res>) {
+    let (cmd_tx, cmd_rx) = unbounded();
+    let (res_tx, res_rx) = unbounded();
+    std::thread::Builder::new()
+        .name("pdfium".into())
+        .spawn(move || Worker::new(cmd_rx, res_tx, waker).run())
+        .expect("spawn pdfium thread");
+    (cmd_tx, res_rx)
+}
+
+fn bind_pdfium() -> Result<Pdfium, String> {
+    let mut dirs: Vec<PathBuf> = vec![];
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+    {
+        dirs.push(exe_dir.join("../Frameworks")); // macOS .app bundle
+        dirs.push(exe_dir.join("../Resources"));
+        dirs.push(exe_dir.join("../lib")); // Linux /usr/bin → /usr/lib/pastel layout
+        dirs.push(exe_dir.join("../lib/pastel"));
+        dirs.push(exe_dir.join("../lib/pastel-pdf")); // the .deb (package is "pastel-pdf")
+        dirs.push(exe_dir);
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("pdfium");
+    dirs.push(dev.join("lib"));
+    dirs.push(dev.join("bin"));
+    for d in &dirs {
+        if let Ok(b) = Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(d)) {
+            return Ok(Pdfium::new(b));
+        }
+    }
+    Pdfium::bind_to_system_library()
+        .map(Pdfium::new)
+        .map_err(|e| format!("PDFium library not found (run build/fetch-pdfium.sh): {e}"))
+}
+
+struct Doc {
+    pdf: PdfDocument<'static>,
+    pages: Vec<PageInfo>,
+}
+
+struct Worker {
+    rx: Receiver<Cmd>,
+    tx: Sender<Res>,
+    waker: Waker,
+    pdfium: Result<&'static Pdfium, String>,
+    docs: HashMap<DocId, Doc>,
+    ctrl: VecDeque<Cmd>,
+    tiles: Vec<(DocId, TileKey)>, // stack: newest first = what the user is looking at now
+    thumbs: Vec<(DocId, u32, u32, u8)>,
+    texts: VecDeque<(DocId, u32)>,
+}
+
+const MAX_QUEUED_TILES: usize = 96;
+
+impl Worker {
+    fn new(rx: Receiver<Cmd>, tx: Sender<Res>, waker: Waker) -> Self {
+        // Leaked once: documents borrow PDFium for the life of the process.
+        let pdfium = bind_pdfium().map(|p| &*Box::leak(Box::new(p)));
+        Self {
+            rx,
+            tx,
+            waker,
+            pdfium,
+            docs: HashMap::new(),
+            ctrl: VecDeque::new(),
+            tiles: vec![],
+            thumbs: vec![],
+            texts: VecDeque::new(),
+        }
+    }
+
+    fn send(&self, r: Res) {
+        let _ = self.tx.send(r);
+    }
+
+    fn run(mut self) {
+        loop {
+            if self.ctrl.is_empty()
+                && self.tiles.is_empty()
+                && self.thumbs.is_empty()
+                && self.texts.is_empty()
+            {
+                match self.rx.recv() {
+                    Ok(c) => self.push(c),
+                    Err(_) => return,
+                }
+            }
+            while let Ok(c) = self.rx.try_recv() {
+                self.push(c);
+            }
+            self.step();
+            self.waker.wake();
+        }
+    }
+
+    fn push(&mut self, c: Cmd) {
+        match c {
+            Cmd::Tile { id, key } => {
+                self.tiles.push((id, key));
+                if self.tiles.len() > MAX_QUEUED_TILES {
+                    let (id, key) = self.tiles.remove(0);
+                    self.send(Res::Dropped { id, key });
+                }
+            }
+            Cmd::Thumb { id, page, ver, rot } => self.thumbs.push((id, page, ver, rot)),
+            Cmd::Text { id, page } => self.texts.push_back((id, page)),
+            Cmd::Close { id } => {
+                // Drop queued rendering now, but close in order so a pending Save still runs first.
+                self.tiles.retain(|t| t.0 != id);
+                self.thumbs.retain(|t| t.0 != id);
+                self.texts.retain(|t| t.0 != id);
+                self.ctrl.push_back(Cmd::Close { id });
+            }
+            other => self.ctrl.push_back(other),
+        }
+    }
+
+    fn step(&mut self) {
+        if let Some(c) = self.ctrl.pop_front() {
+            match c {
+                Cmd::Open { id, path, password } => self.open(id, &path, password.as_deref()),
+                Cmd::Annot { id, page, op } => {
+                    let result = match self.docs.get(&id) {
+                        Some(d) => apply_annot(d, page, &op).map_err(|e| e.to_string()),
+                        None => Err("document closed".into()),
+                    };
+                    self.send(Res::Annot {
+                        id,
+                        page,
+                        op,
+                        result,
+                    });
+                }
+                Cmd::Save { id, path } => {
+                    let r = match self.docs.get(&id) {
+                        Some(d) => d
+                            .pdf
+                            .save_to_bytes()
+                            .map_err(|e| e.to_string())
+                            .and_then(|b| atomic_write(&path, &b).map_err(|e| e.to_string())),
+                        None => Err("document closed".into()),
+                    };
+                    self.send(match r {
+                        Ok(()) => Res::Saved { id, path },
+                        Err(err) => Res::SaveFailed { id, err },
+                    });
+                }
+                Cmd::Close { id } => {
+                    self.docs.remove(&id);
+                }
+                _ => {}
+            }
+        } else if let Some((id, key)) = self.tiles.pop() {
+            // Batch every queued tile of the same page so the page is loaded once.
+            let mut batch = vec![key];
+            self.tiles.retain(|&(i, k)| {
+                let same = i == id && k.page == key.page;
+                if same {
+                    batch.push(k);
+                }
+                !same
+            });
+            let Some(doc) = self.docs.get(&id) else {
+                return;
+            };
+            let page = doc.pdf.pages().get(key.page as PdfPageIndex);
+            for k in batch {
+                let img = page
+                    .as_ref()
+                    .ok()
+                    .and_then(|p| render_tile(p, &doc.pages[k.page as usize], &k).ok());
+                self.send(match img {
+                    Some(img) => Res::Tile { id, key: k, img },
+                    None => Res::Dropped { id, key: k },
+                });
+            }
+        } else if let Some((id, page, ver, rot)) = self.thumbs.pop() {
+            let Some(doc) = self.docs.get(&id) else {
+                return;
+            };
+            if let Some(img) = doc
+                .pdf
+                .pages()
+                .get(page as PdfPageIndex)
+                .ok()
+                .and_then(|p| render_thumb(&p, &doc.pages[page as usize], rot).ok())
+            {
+                self.send(Res::Thumb {
+                    id,
+                    page,
+                    ver,
+                    rot,
+                    img,
+                });
+            }
+        } else if let Some((id, page)) = self.texts.pop_front() {
+            let Some(doc) = self.docs.get(&id) else {
+                return;
+            };
+            let text = doc
+                .pdf
+                .pages()
+                .get(page as PdfPageIndex)
+                .map(|p| extract_text(&p, &doc.pages[page as usize]))
+                .unwrap_or_default();
+            self.send(Res::Text { id, page, text });
+        }
+    }
+
+    fn open(&mut self, id: DocId, path: &Path, password: Option<&str>) {
+        let pdfium = match &self.pdfium {
+            Ok(p) => *p,
+            Err(e) => {
+                return self.send(Res::OpenFailed {
+                    id,
+                    err: e.clone(),
+                    password: false,
+                });
+            }
+        };
+        // Read into memory: the file is not held open, so saving over it works on every OS.
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                return self.send(Res::OpenFailed {
+                    id,
+                    err: e.to_string(),
+                    password: false,
+                });
+            }
+        };
+        match pdfium.load_pdf_from_byte_vec(bytes, password) {
+            Ok(pdf) => {
+                let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
+                let mut outline = vec![];
+                walk_outline(pdf.bookmarks().root(), 0, &mut outline);
+                self.send(Res::Opened {
+                    id,
+                    info: DocInfo {
+                        pages: pages.clone(),
+                        outline,
+                    },
+                });
+                self.docs.insert(id, Doc { pdf, pages });
+            }
+            Err(PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError)) => {
+                self.send(Res::OpenFailed {
+                    id,
+                    err: "This PDF is password protected.".into(),
+                    password: true,
+                })
+            }
+            Err(e) => self.send(Res::OpenFailed {
+                id,
+                err: format!("Couldn't open this PDF: {e}"),
+                password: false,
+            }),
+        }
+    }
+}
+
+fn page_info(p: &PdfPage) -> PageInfo {
+    let (w, h) = (p.width().value, p.height().value);
+    // Ask PDFium for its page→device mapping (handles /Rotate and odd media boxes) at 100x scale.
+    const S: f32 = 100.0;
+    let cfg = PdfRenderConfig::new().scale_page_by_factor(S);
+    let dev = |x: f32, y: f32| {
+        p.points_to_pixels(PdfPoints::new(x), PdfPoints::new(y), &cfg)
+            .ok()
+    };
+    let mb = p
+        .boundaries()
+        .media()
+        .map(|b| b.bounds)
+        .unwrap_or(PdfRect::new_from_values(0.0, 0.0, h, w));
+    let (x0, y0) = (mb.left().value, mb.bottom().value);
+    let m = match (dev(x0, y0), dev(x0 + 100.0, y0), dev(x0, y0 + 100.0)) {
+        (Some(o), Some(px), Some(py)) => {
+            let k = 100.0 * S;
+            let (a, b) = ((px.0 - o.0) as f32 / k, (px.1 - o.1) as f32 / k);
+            let (c, d) = ((py.0 - o.0) as f32 / k, (py.1 - o.1) as f32 / k);
+            let (e, f) = (
+                o.0 as f32 / S - a * x0 - c * y0,
+                o.1 as f32 / S - b * x0 - d * y0,
+            );
+            [a, b, c, d, e, f]
+        }
+        _ => [1.0, 0.0, 0.0, -1.0, 0.0, h],
+    };
+    PageInfo { w, h, m }
+}
+
+fn walk_outline(mut cur: Option<PdfBookmark>, depth: u8, out: &mut Vec<OutlineItem>) {
+    while let Some(b) = cur {
+        if out.len() >= 5000 || depth > 16 {
+            return; // malformed (cyclic) outlines exist in the wild
+        }
+        let page = b
+            .destination()
+            .and_then(|d| d.page_index().ok())
+            .or_else(|| {
+                b.action().and_then(|a| {
+                    a.as_local_destination_action()
+                        .and_then(|l| l.destination().ok())
+                        .and_then(|d| d.page_index().ok())
+                })
+            })
+            .map(|i| i as u32);
+        out.push(OutlineItem {
+            title: b.title().unwrap_or_default().trim().to_string(),
+            depth,
+            page,
+        });
+        walk_outline(b.first_child(), depth + 1, out);
+        cur = b.next_sibling();
+    }
+}
+
+fn rotation(rot: u8) -> PdfPageRenderRotation {
+    match rot % 4 {
+        1 => PdfPageRenderRotation::Degrees90,
+        2 => PdfPageRenderRotation::Degrees180,
+        3 => PdfPageRenderRotation::Degrees270,
+        _ => PdfPageRenderRotation::None,
+    }
+}
+
+pub fn rotated_size(info: &PageInfo, rot: u8) -> (f32, f32) {
+    if rot % 2 == 1 {
+        (info.h, info.w)
+    } else {
+        (info.w, info.h)
+    }
+}
+
+/// Size of the whole page in device pixels at bucket `q`.
+pub fn page_px(info: &PageInfo, rot: u8, q: i32) -> (u32, u32) {
+    let (w, h) = rotated_size(info, rot);
+    let s = bucket_scale(q);
+    (
+        ((w * s).round() as u32).max(1),
+        ((h * s).round() as u32).max(1),
+    )
+}
+
+fn render_tile(page: &PdfPage, info: &PageInfo, key: &TileKey) -> Result<ColorImage, PdfiumError> {
+    let (pw, ph) = page_px(info, key.rot, key.q);
+    let (x0, y0) = (key.tx * TILE, key.ty * TILE);
+    if x0 >= pw || y0 >= ph {
+        return Err(PdfiumError::ImageSizeOutOfBounds);
+    }
+    let (w, h) = (TILE.min(pw - x0), TILE.min(ph - y0));
+    let mut cfg = PdfRenderConfig::new()
+        .scale_page_by_factor(bucket_scale(key.q))
+        .set_origin(-(x0 as Pixels), -(y0 as Pixels));
+    if key.rot % 4 != 0 {
+        cfg = cfg.rotate(rotation(key.rot), true);
+    }
+    let mut bmp = PdfBitmap::empty(w as Pixels, h as Pixels, PdfBitmapFormat::BGRA)?;
+    page.render_into_bitmap_with_config(&mut bmp, &cfg)?;
+    Ok(ColorImage::from_rgba_unmultiplied(
+        [w as usize, h as usize],
+        &bmp.as_rgba_bytes(),
+    ))
+}
+
+pub const THUMB_W: f32 = 180.0;
+
+fn render_thumb(page: &PdfPage, info: &PageInfo, rot: u8) -> Result<ColorImage, PdfiumError> {
+    let (w, _) = rotated_size(info, rot);
+    let mut cfg = PdfRenderConfig::new().scale_page_by_factor(THUMB_W / w);
+    if rot % 4 != 0 {
+        cfg = cfg.rotate(rotation(rot), true);
+    }
+    let bmp = page.render_with_config(&cfg)?;
+    Ok(ColorImage::from_rgba_unmultiplied(
+        [bmp.width() as usize, bmp.height() as usize],
+        &bmp.as_rgba_bytes(),
+    ))
+}
+
+fn extract_text(page: &PdfPage, info: &PageInfo) -> PageText {
+    let mut out = PageText::default();
+    if let Ok(text) = page.text() {
+        for ch in text.chars().iter() {
+            out.chars.push(ch.unicode_char().unwrap_or('\u{FFFD}'));
+            out.boxes.push(
+                ch.loose_bounds()
+                    .map(|r| info.rect_to_display(&r))
+                    .unwrap_or(Rect::NOTHING),
+            );
+        }
+    }
+    for link in page.links().iter() {
+        let Ok(r) = link.rect() else { continue };
+        let target = link
+            .action()
+            .and_then(|a| {
+                a.as_uri_action()
+                    .and_then(|u| u.uri().ok())
+                    .map(Link::Uri)
+                    .or_else(|| {
+                        a.as_local_destination_action()
+                            .and_then(|l| l.destination().ok())
+                            .and_then(|d| d.page_index().ok())
+                            .map(|i| Link::Page(i as u32))
+                    })
+            })
+            .or_else(|| {
+                link.destination()
+                    .and_then(|d| d.page_index().ok())
+                    .map(|i| Link::Page(i as u32))
+            });
+        if let Some(t) = target {
+            out.links.push((info.rect_to_display(&r), t));
+        }
+    }
+    out
+}
+
+fn pdf_color(c: Color32, alpha: u8) -> PdfColor {
+    PdfColor::new(c.r(), c.g(), c.b(), alpha)
+}
+
+/// Returns the affected annotation index for `Erase`.
+fn apply_annot(doc: &Doc, page_idx: u32, op: &AnnotOp) -> Result<Option<usize>, PdfiumError> {
+    let info = &doc.pages[page_idx as usize];
+    let mut page = doc.pdf.pages().get(page_idx as PdfPageIndex)?;
+    // Annotation edits live in the document; never rewrite the page's content stream.
+    page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
+    let annots = page.annotations_mut();
+    match op {
+        AnnotOp::Highlight { rects, color } => {
+            let mut a = annots.create_highlight_annotation()?;
+            a.set_stroke_color(pdf_color(*color, 255))?;
+            a.set_fill_color(pdf_color(*color, 255))?;
+            let mut bounds = Rect::NOTHING;
+            for r in rects {
+                bounds = bounds.union(*r);
+                // Viewers expect QuadPoints as TL, TR, BL, BR (PdfQuadPoints::from_rect is counter-clockwise).
+                let q = info.rect_to_page(*r);
+                let (l, b, rt, t) = (
+                    q.left().value,
+                    q.bottom().value,
+                    q.right().value,
+                    q.top().value,
+                );
+                a.attachment_points_mut().create_attachment_point_at_end(
+                    PdfQuadPoints::new_from_values(l, t, rt, t, l, b, rt, b),
+                )?;
+            }
+            a.set_bounds(info.rect_to_page(bounds))?;
+            Ok(None)
+        }
+        AnnotOp::Ink {
+            strokes,
+            color,
+            width,
+        } => {
+            let mut a = annots.create_ink_annotation()?;
+            // Bounds first: PDFium sizes the appearance stream when objects are appended.
+            let mut bounds = Rect::NOTHING;
+            for p in strokes.iter().flatten() {
+                bounds = bounds.union(Rect::from_center_size(*p, egui::vec2(*width, *width)));
+            }
+            a.set_bounds(info.rect_to_page(bounds.expand(*width)))?;
+            for s in strokes.iter().filter(|s| !s.is_empty()) {
+                let (x, y) = info.to_page(s[0]);
+                let mut path = PdfPagePathObject::new(
+                    &doc.pdf,
+                    PdfPoints::new(x),
+                    PdfPoints::new(y),
+                    Some(pdf_color(*color, 255)),
+                    Some(PdfPoints::new(*width)),
+                    None,
+                )?;
+                for p in &s[1..] {
+                    let (x, y) = info.to_page(*p);
+                    path.line_to(PdfPoints::new(x), PdfPoints::new(y))?;
+                }
+                if s.len() == 1 {
+                    path.line_to(PdfPoints::new(x + 0.1), PdfPoints::new(y))?; // a dot
+                }
+                a.objects_mut().add_path_object(path)?;
+            }
+            // No a.set_stroke_color() here: pdfium-render 0.9.6 forwards it to the annotation's
+            // path objects through handles PDFium no longer owns (segfault). Paths carry the color.
+            Ok(None)
+        }
+        AnnotOp::Note { at, text } => {
+            let mut a = annots.create_text_annotation(text)?;
+            a.set_bounds(info.rect_to_page(Rect::from_min_size(*at, egui::vec2(20.0, 20.0))))?;
+            a.set_fill_color(pdf_color(Color32::from_rgb(0xFF, 0xE9, 0x8A), 255))?;
+            a.set_stroke_color(pdf_color(Color32::from_rgb(0xFF, 0xE9, 0x8A), 255))?;
+            Ok(None)
+        }
+        AnnotOp::Erase { at } => {
+            let (x, y) = info.to_page(*at);
+            let n = annots.len();
+            for i in (0..n).rev() {
+                let mut a = annots.get(i)?;
+                let erasable = matches!(
+                    a.annotation_type(),
+                    PdfPageAnnotationType::Highlight
+                        | PdfPageAnnotationType::Ink
+                        | PdfPageAnnotationType::Text
+                        | PdfPageAnnotationType::FreeText
+                        | PdfPageAnnotationType::Square
+                        | PdfPageAnnotationType::Circle
+                        | PdfPageAnnotationType::Underline
+                        | PdfPageAnnotationType::Strikeout
+                        | PdfPageAnnotationType::Squiggly
+                        | PdfPageAnnotationType::Stamp
+                );
+                if erasable && !a.is_hidden() {
+                    let b = a.bounds()?;
+                    if x >= b.left().value
+                        && x <= b.right().value
+                        && y >= b.bottom().value
+                        && y <= b.top().value
+                    {
+                        a.set_is_hidden(true)?;
+                        return Ok(Some(i));
+                    }
+                }
+            }
+            Ok(None)
+        }
+        AnnotOp::SetHidden { index, hidden } => {
+            annots.get(*index)?.set_is_hidden(*hidden)?;
+            Ok(Some(*index))
+        }
+        AnnotOp::DeleteLast => {
+            let last = annots.last()?;
+            annots.delete_annotation(last)?;
+            Ok(None)
+        }
+    }
+}
+
+/// Write to a temp file in the same directory, fsync, then rename over the target:
+/// a crash mid-save can never leave a half-written PDF.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("pdf.pastel-tmp");
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Opens a real PDF through PDFium, adds a highlight, ink and a note, hides/unhides,
+    /// deletes, and saves — the whole annotation path without a UI.
+    #[test]
+    fn annotate_and_save() {
+        let Ok(p) = bind_pdfium() else {
+            return eprintln!("skipped: PDFium not available");
+        };
+        let pdfium: &'static Pdfium = Box::leak(Box::new(p));
+        let src = Path::new("/usr/share/doc/asymptote/CAD.pdf");
+        let Ok(bytes) = std::fs::read(src) else {
+            return eprintln!("skipped: sample PDF missing");
+        };
+        let pdf = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
+        let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
+        let doc = Doc { pdf, pages };
+        let hl = AnnotOp::Highlight {
+            rects: vec![Rect::from_min_size(
+                pos2(100.0, 100.0),
+                egui::vec2(120.0, 14.0),
+            )],
+            color: Color32::YELLOW,
+        };
+        let ink = AnnotOp::Ink {
+            strokes: vec![vec![
+                pos2(100.0, 200.0),
+                pos2(150.0, 210.0),
+                pos2(200.0, 205.0),
+            ]],
+            color: Color32::BLUE,
+            width: 2.0,
+        };
+        let note = AnnotOp::Note {
+            at: pos2(300.0, 300.0),
+            text: "hello".into(),
+        };
+        for op in [&hl, &ink, &note] {
+            apply_annot(&doc, 0, op).unwrap();
+        }
+        assert_eq!(
+            apply_annot(
+                &doc,
+                0,
+                &AnnotOp::Erase {
+                    at: pos2(150.0, 106.0)
+                }
+            )
+            .unwrap(),
+            Some(0)
+        );
+        apply_annot(
+            &doc,
+            0,
+            &AnnotOp::SetHidden {
+                index: 0,
+                hidden: false,
+            },
+        )
+        .unwrap();
+        apply_annot(&doc, 0, &AnnotOp::DeleteLast).unwrap();
+        // The annotations must actually render: yellow under the highlight, blue along the ink.
+        {
+            let page = doc.pdf.pages().get(0).unwrap();
+            let img = render_tile(
+                &page,
+                &doc.pages[0],
+                &TileKey {
+                    page: 0,
+                    q: 2,
+                    rot: 0,
+                    tx: 0,
+                    ty: 0,
+                    ver: 1,
+                },
+            )
+            .unwrap(); // 2 px/pt
+            let px = |x: usize, y: usize| img.pixels[y * img.width() + x];
+            let hl = px(320, 214); // display (160,107)
+            assert!(
+                hl.r() > 200 && hl.g() > 200 && hl.b() < 120,
+                "highlight not rendered: {hl:?}"
+            );
+            let ink = (396..424)
+                .map(|y| px(250, y))
+                .find(|c| c.b() > 150 && c.r() < 120); // display x=125 near y≈206
+            assert!(ink.is_some(), "ink not rendered");
+        }
+        let out = doc.pdf.save_to_bytes().unwrap();
+        let s = String::from_utf8_lossy(&out);
+        assert!(s.contains("/Highlight") && s.contains("/Ink"));
+        // tile rendering of an annotated page
+        let page = doc.pdf.pages().get(0).unwrap();
+        let img = render_tile(
+            &page,
+            &doc.pages[0],
+            &TileKey {
+                page: 0,
+                q: 2,
+                rot: 1,
+                tx: 0,
+                ty: 0,
+                ver: 1,
+            },
+        )
+        .unwrap();
+        assert!(img.width() > 0);
+    }
+}

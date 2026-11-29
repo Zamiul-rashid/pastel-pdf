@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pastel PDF Reader · UI mock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --app:#F4F0F8; --strip:#EAE4F2; --surface:#FFFFFF; --well:#EFEAF5; --border:#E2DBEC;
+  --text:#2B2838; --sub:#625C78; --hover:#F1ECF7; --active:#EEE8FA; --accent:#7C6BC9;
+  --shadow:0 1px 2px rgba(60,40,110,.08),0 8px 24px rgba(60,40,110,.10);
+  --hit:#FCE7A6; --cur:#F7B267;
+}
+:root[data-theme="dark"]{
+  --app:#1C1B22; --strip:#17161C; --surface:#25232D; --well:#141318; --border:#34313F;
+  --text:#ECE9F5; --sub:#A9A4BC; --hover:#2E2B38; --active:#353046; --accent:#B9A8EC;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.45);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--app);color:var(--text);font:14px/1.45 Inter,system-ui,sans-serif}
+button{font:inherit;color:inherit}
+#app{display:flex;flex-direction:column;height:100vh;transition:background .2s}
+
+/* tab strip */
+.strip{display:flex;align-items:flex-end;gap:2px;height:44px;padding:0 8px;background:var(--strip)}
+.tab{display:flex;align-items:center;gap:8px;height:36px;min-width:120px;max-width:230px;padding:0 6px 0 12px;
+  border:0;border-radius:10px 10px 0 0;background:transparent;color:var(--sub);cursor:grab;font-size:13px}
+.tab:hover{background:var(--hover)}
+.tab.on{background:var(--surface);color:var(--text)}
+.tab .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.x{width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--sub);display:grid;place-items:center;cursor:pointer;flex:none}
+.x:hover{background:var(--active);color:var(--text)}
+.tab.drag{opacity:.35}
+.ghost{position:fixed;pointer-events:none;z-index:50;padding:8px 14px;border-radius:10px;background:var(--surface);box-shadow:var(--shadow);font-size:13px}
+
+/* toolbar */
+.bar{display:flex;align-items:center;gap:4px;height:52px;padding:0 10px;background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.ib{width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--sub);display:inline-grid;place-items:center;cursor:pointer;position:relative}
+.ib:hover{background:var(--hover);color:var(--text)}
+.ib.on{background:var(--active);color:var(--accent)}
+.ib .dot{position:absolute;bottom:5px;left:50%;width:14px;height:3px;margin-left:-7px;border-radius:2px}
+.sep{width:1px;height:22px;background:var(--border);margin:0 6px}
+.grow{flex:1}
+.pg{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:13px}
+.pg input{width:44px;height:30px;border:1px solid var(--border);border-radius:8px;background:var(--app);color:var(--text);text-align:center;font:inherit}
+.zoom{min-width:54px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--text);cursor:pointer;font-size:13px}
+.zoom:hover{background:var(--hover)}
+
+/* body */
+.body{flex:1;display:flex;min-height:0}
+.vtabs{width:236px;flex:none;background:var(--strip);display:flex;flex-direction:column;padding:10px 8px;gap:2px;overflow:hidden;transition:width .22s cubic-bezier(.2,.7,.2,1)}
+.vtabs h4{margin:2px 0 8px 8px;height:24px;font-size:12px;font-weight:600;color:var(--sub);display:flex;align-items:center;justify-content:space-between;white-space:nowrap}
+.vtabs.rail{width:60px}
+.vtabs.rail h4{justify-content:center;margin-left:0}
+.vtabs.rail .lbl,.vtabs.rail .t,.vtabs.rail .vtab .x{display:none}
+.vtabs.rail .vtab,.vtabs.rail .newtab{justify-content:center;padding:10px 0}
+.vtab{display:flex;align-items:center;gap:10px;padding:8px 6px 8px 10px;border:0;border-radius:10px;background:transparent;color:var(--sub);cursor:grab;text-align:left}
+.vtab:hover{background:var(--hover)}
+.vtab.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.vtab .t{flex:1;min-width:0}
+.vtab .n{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vtab .m{display:block;font-size:11.5px;color:var(--sub)}
+.newtab{display:flex;align-items:center;gap:10px;padding:8px 10px;border:0;border-radius:10px;background:transparent;color:var(--sub);cursor:pointer}
+.newtab:hover{background:var(--hover);color:var(--text)}
+
+.side{width:232px;flex:none;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;transition:width .22s cubic-bezier(.2,.7,.2,1),border-color .22s}
+.side>*{min-width:232px}
+.side.closed{width:0;border-right-color:transparent}
+.sidehead{display:flex;align-items:center;gap:4px;padding:12px 8px 12px 12px}
+.seg{flex:1;display:flex;padding:3px;border-radius:10px;background:var(--app)}
+.seg button{flex:1;height:28px;border:0;border-radius:8px;background:transparent;color:var(--sub);cursor:pointer;font-size:12.5px}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.outline{overflow:auto;padding:0 8px 12px}
+.ol{display:block;width:100%;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--sub);text-align:left;cursor:pointer;font-size:13px}
+.ol:hover{background:var(--hover);color:var(--text)}
+.ol.on{background:var(--active);color:var(--text);font-weight:500}
+.ol.l2{padding-left:24px}
+.thumbs{overflow:auto;padding:4px 0 16px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.th{border:0;background:transparent;cursor:pointer;color:var(--sub);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.th i{display:block;width:96px;height:124px;background:#fff;border-radius:4px;box-shadow:var(--shadow);outline:2px solid transparent;outline-offset:3px}
+.th.on i{outline-color:var(--accent)}
+.th i b{display:block;height:4px;margin:12px 12px 0;background:#E7E3EE;border-radius:2px}
+.th i b+b{margin-top:6px;width:60%}
+
+/* canvas */
+.well{flex:1;min-width:0;position:relative;background:var(--well);overflow:auto;scroll-behavior:smooth}
+.pages{display:flex;flex-direction:column;align-items:center;gap:18px;padding:28px 24px 60px}
+.page{position:relative;background:#fff;color:#2A2733;border-radius:3px;box-shadow:var(--shadow);transition:width .18s ease}
+.page h2{margin:0 0 .9em;font-weight:600;letter-spacing:-.01em}
+.page p{margin:0 0 1em;line-height:1.65}
+.page .folio{position:absolute;bottom:3%;left:0;right:0;text-align:center;color:#9a96a6}
+.w{border-radius:3px;transition:background .15s}
+.ink{position:absolute;pointer-events:none}
+
+.find{position:sticky;top:12px;float:right;margin-right:18px;z-index:5;display:flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow)}
+.find input{width:180px;border:0;outline:0;background:transparent;color:var(--text);font:inherit}
+.chip{height:26px;padding:0 10px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--sub);cursor:pointer;font-size:12px}
+.chip.on{background:var(--active);border-color:transparent;color:var(--accent);font-weight:600}
+.count{min-width:72px;text-align:right;color:var(--sub);font-size:12.5px;font-variant-numeric:tabular-nums}
+
+.pop{position:absolute;display:flex;align-items:center;gap:6px;padding:6px;border-radius:12px;background:var(--surface);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--border);z-index:3}
+.sw{width:22px;height:22px;border-radius:50%;border:2px solid transparent;cursor:pointer}
+.sw.on{border-color:var(--text)}
+.pop .copy{height:26px;padding:0 10px;border:0;border-radius:8px;background:var(--app);cursor:pointer;font-size:12px}
+
+.empty{margin:12vh auto;width:min(440px,90%);padding:32px;background:var(--surface);border-radius:16px;box-shadow:var(--shadow);text-align:center}
+.empty h3{margin:12px 0 4px;font-size:18px}
+.empty p{margin:0 0 20px;color:var(--sub)}
+.primary{height:40px;padding:0 18px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+:root[data-theme="dark"] .primary{color:#1C1B22}
+.recent{margin-top:22px;text-align:left}
+.recent button{display:flex;width:100%;gap:10px;align-items:center;padding:9px 10px;border:0;border-radius:8px;background:transparent;cursor:pointer;color:var(--text)}
+.recent button:hover{background:var(--hover)}
+.recent small{color:var(--sub);margin-left:auto}
+
+.hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);padding:8px 14px;border-radius:10px;background:var(--text);color:var(--app);font-size:12.5px;opacity:0;transition:opacity .2s;pointer-events:none}
+.hint.show{opacity:.92}
+@media (max-width:820px){.side,.vtabs{display:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="hint" id="hint"></div>
+<script>
+const ICON = {
+  doc:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  minus:'<path d="M5 12h14"/>',
+  side:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  vtabs:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h6M3 13h6M9 4v16"/>',
+  htabs:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 4v5"/>',
+  fit:'<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
+  rot:'<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/>',
+  two:'<rect x="3" y="5" width="8" height="14" rx="1"/><rect x="13" y="5" width="8" height="14" rx="1"/>',
+  hl:'<path d="M9 15l-3 3h5l1-1"/><path d="M14 4l6 6-8 8-6-6z"/>',
+  pen:'<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
+  erase:'<path d="M7 20h13"/><path d="M4 15l9-9 6 6-7 7H8z"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  save:'<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
+  moon:'<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
+  up:'<path d="M6 15l6-6 6 6"/>', down:'<path d="M6 9l6 6 6-6"/>',
+  chevL:'<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6" opacity=".45"/>',
+  chevR:'<path d="M9 6l6 6-6 6"/><path d="M4 6l6 6-6 6" opacity=".45"/>',
+  win:'<rect x="3" y="6" width="14" height="12" rx="2"/><path d="M8 3h11a2 2 0 0 1 2 2v9"/>',
+};
+const ic = (n, s=18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`;
+
+const HL = [['Butter','#FFE98A'],['Mint','#B8E6CC'],['Peach','#FFCDB2'],['Sky','#C3D8F7']];
+
+const DOCS = [
+ { title:'Systems Programming Notes.pdf', pages:340, page:12, q:'rendrer',
+   outline:[['1 Introduction',1],['2 Memory and ownership',1],['3 Rendering',1],['3.1 Pipelines',2],['3.2 Tiled rendering',2,1],['3.3 Text extraction',2],['4 Concurrency',1],['5 Packaging',1]],
+   p1:{h:'3.2 Tiled rendering', paras:[
+     [['A tiled renderer splits each page into fixed-size squares and draws only the ones that intersect the viewport. '],['Tiles that finish rendering are uploaded to the GPU and reused while you scroll, so the renderer never redraws a page it has already seen.',1],[' Tiles that fall far outside the viewport are evicted first.']],
+     [['When the zoom level changes, the renderer keeps drawing the old tiles, scaled up, until sharp ones arrive. This trades a moment of blur for a frame rate that never drops.']],
+     [['Each request carries a generation number. If the user zooms again before a job starts, the renderer discards it rather than spending time on a resolution nobody will see.']]]},
+   p2:{h:'3.3 Text extraction', paras:[[['Character boxes come from the PDF engine in page coordinates. A renderer that supports rotation must transform them with the same matrix it uses for pixels, or selections drift away from the text.']]]} },
+ { title:'Thesis_Draft_v4.pdf', pages:86, page:41, q:'baslin',
+   outline:[['1 Introduction',1],['2 Related work',1],['3 Method',1],['4 Experiments',1],['4.1 Datasets',2],['4.2 Evaluation setup',2,1],['4.3 Ablations',2],['5 Conclusion',1]],
+   p1:{h:'4.2 Evaluation setup', paras:[
+     [['All models were trained on the same split of annotated images. '],['We report the mean of five runs with different random seeds, and the standard deviation in brackets.',1]],
+     [['The baseline uses the published weights without fine-tuning. Every other configuration starts from the same checkpoint, so differences come from the method rather than from initialisation.']],
+     [['Compared with the baseline, the proposed model improves recall on small objects while staying within the same time budget per image.']]]},
+   p2:{h:'4.3 Ablations', paras:[[['Removing the attention block lowers accuracy on every subset. The baseline row is repeated in each table for reference.']]]} },
+ { title:'Lease Agreement 2026.pdf', pages:14, page:3, q:'maintenence',
+   outline:[['1 Parties',1],['2 Term',1],['3 Rent',1],['4 Deposit',1],['5 Use of premises',1],['6 Utilities',1],['7 Maintenance and repairs',1,1],['8 Alterations',1]],
+   p1:{h:'Section 7: Maintenance and repairs', paras:[
+     [['The tenant shall keep the premises clean and report any damage to the landlord in writing within a reasonable time. '],['The landlord is responsible for structural repairs, including the roof, walls and plumbing.',1]],
+     [['Routine maintenance of appliances supplied with the property, such as filter changes, is the tenant’s responsibility.']],
+     [['Where maintenance requires access to the premises, the landlord shall give at least twenty-four hours’ notice, except in an emergency.']]]},
+   p2:{h:'Section 8: Alterations', paras:[[['The tenant shall not make alterations without written consent. Approved work must not interfere with scheduled maintenance.']]]} },
+];
+
+const S = { open:[0,1,2], tab:0, vertical:false, dark:false, sidebar:true, sideMode:'outline', find:true, fuzzy:true,
+            zoom:100, hl:0, tool:null, cur:{0:1,1:1,2:1}, windows:1 };
+
+// --- fuzzy matching: same rule the Rust app will use (k = len/3, clamped 1..4; ≤3 chars exact) ---
+function lev(a,b){ const d=[...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){ let p=d[0]; d[0]=i;
+  for(let j=1;j<=b.length;j++){ const t=d[j]; d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1)); p=t; } } return d[b.length]; }
+const norm = s => s.normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+function isHit(word,q){ const w=norm(word); if(!w||!q) return false;
+  if(!S.fuzzy) return w.includes(q);
+  const k = q.length<=3 ? 0 : Math.min(4,Math.max(1,Math.floor(q.length/3)));
+  return w.includes(q) || lev(q,w)<=k; }
+
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+function render(){
+  document.documentElement.dataset.theme = S.dark ? 'dark':'light';
+  if(!S.open.includes(S.tab)) S.tab = S.open[0];
+  const d = DOCS[S.tab], z = S.zoom/100, hasDoc = S.open.length>0;
+  const q = hasDoc ? norm(d.q) : '';
+  let n = 0; const curIdx = hasDoc ? S.cur[S.tab] : 0;
+  let total = 0;
+  if(hasDoc && S.find) for(const pg of [d.p1,d.p2]) for(const para of pg.paras) for(const [txt] of para) for(const w of txt.split(/\s+/)) if(isHit(w,q)) total++;
+  const ci = total ? ((curIdx%total)+total)%total : 0;
+
+  const para = (chunks) => '<p>' + chunks.map(([txt,hl]) => {
+      const words = txt.split(/(\s+)/).map(w => {
+        if(/^\s+$/.test(w) || !S.find || !isHit(w,q)) return esc(w);
+        const me = n++ === ci;
+        return `<span class="w" ${me?'id="cur"':''} style="background:${me?'var(--cur)':'var(--hit)'}">${esc(w)}</span>`;
+      }).join('');
+      return hl ? `<span style="background:${HL[S.hl][1]};border-radius:2px">${words}</span>` : words;
+    }).join('') + '</p>';
+
+  const pw = Math.round(660*z), ph = Math.round(pw*1.294), fs=(13.5*z).toFixed(1), pad=Math.round(64*z);
+  const page = (pg,num,extra='') => `<div class="page" style="width:${pw}px;height:${ph}px;padding:${pad}px;font-size:${fs}px">
+     <h2 style="font-size:${(22*z).toFixed(1)}px">${pg.h}</h2>${pg.paras.map(para).join('')}${extra}
+     <div class="folio" style="font-size:${(11*z).toFixed(1)}px">${num}</div></div>`;
+
+  const pop = `<div class="pop" style="top:${Math.round(pad+34*z)}px;right:${pad}px" role="toolbar" aria-label="Selection">
+     ${HL.map(([nm,c],i)=>`<button class="sw ${i===S.hl?'on':''}" style="background:${c}" aria-label="Highlight ${nm}" onclick="set({hl:${i}})"></button>`).join('')}
+     <span class="sep" style="margin:0 2px"></span><button class="copy" onclick="hint('Copied selection')">Copy</button></div>`;
+  const ink = `<svg class="ink" style="left:${Math.round(pad*.6)}px;top:${Math.round(ph*.34)}px" width="${Math.round(260*z)}" height="${Math.round(70*z)}" viewBox="0 0 260 70" aria-hidden="true">
+     <path d="M8 48 C 40 10, 70 12, 92 40 S 150 66, 170 30 S 230 8, 252 36" fill="none" stroke="#8E7CD8" stroke-width="3" stroke-linecap="round"/></svg>`;
+
+  const tabsH = S.open.map(i => `<button class="tab ${i===S.tab?'on':''}" data-tab="${i}" onclick="set({tab:${i}})">
+      ${ic('doc',15)}<span class="t">${DOCS[i].title}</span>
+      <span class="x" role="button" aria-label="Close tab" onclick="event.stopPropagation();closeTab(${i})">${ic('x',13)}</span></button>`).join('');
+  const tabsV = S.open.map(i => `<button class="vtab ${i===S.tab?'on':''}" data-tab="${i}" title="${DOCS[i].title}" onclick="set({tab:${i}})">
+      ${ic('doc',16)}<span class="t"><span class="n">${DOCS[i].title}</span><span class="m">${DOCS[i].pages} pages</span></span>
+      <span class="x" role="button" aria-label="Close tab" onclick="event.stopPropagation();closeTab(${i})">${ic('x',13)}</span></button>`).join('');
+
+  const tool = (k,icon,label,dot) => `<button class="ib ${S.tool===k?'on':''}" aria-label="${label}" title="${label}" onclick="set({tool:S.tool==='${k}'?null:'${k}'})">${ic(icon)}${dot?`<span class="dot" style="background:${HL[S.hl][1]}"></span>`:''}</button>`;
+
+  document.getElementById('app').innerHTML = `
+  ${S.vertical ? '' : `<div class="strip">${tabsH}<button class="x" style="width:32px;height:32px;margin:0 0 2px 4px" aria-label="New tab" onclick="newTab()">${ic('plus',16)}</button></div>`}
+  <div class="bar">
+    <button class="ib ${S.sidebar?'on':''}" id="sideBtn" aria-label="Contents" title="Contents (Ctrl+B)" onclick="toggleSide()">${ic('side')}</button>
+    <button class="ib" aria-label="Toggle vertical tabs" title="${S.vertical?'Horizontal':'Vertical'} tabs" onclick="set({vertical:!S.vertical})">${ic(S.vertical?'htabs':'vtabs')}</button>
+    <span class="grow"></span>
+    ${hasDoc?`<span class="pg"><label for="pg" style="position:absolute;left:-9999px">Page</label><input id="pg" value="${d.page}"> / ${d.pages}</span>
+    <span class="sep"></span>
+    <button class="ib" aria-label="Zoom out" onclick="zoom(-10)">${ic('minus')}</button>
+    <button class="zoom" title="Reset zoom" onclick="set({zoom:100})">${S.zoom}%</button>
+    <button class="ib" aria-label="Zoom in" onclick="zoom(10)">${ic('plus')}</button>
+    <button class="ib" aria-label="Fit width" title="Fit width" onclick="set({zoom:130})">${ic('fit')}</button>
+    <button class="ib" aria-label="Rotate" title="Rotate" onclick="hint('Rotate 90°')">${ic('rot')}</button>
+    <button class="ib" aria-label="Two-page view" title="Two-page view" onclick="hint('Two-page view')">${ic('two')}</button>`:''}
+    <span class="grow"></span>
+    ${hasDoc?`${tool('hl','hl','Highlight',1)}${tool('pen','pen','Draw')}${tool('erase','erase','Erase')}
+    <span class="sep"></span>
+    <button class="ib ${S.find?'on':''}" aria-label="Find" title="Find (Ctrl+F)" onclick="set({find:!S.find})">${ic('search')}</button>
+    <button class="ib" aria-label="Save" title="Save (Ctrl+S)" onclick="hint('Saved · atomic write')">${ic('save')}</button>`:''}
+    <button class="ib" aria-label="Theme" title="${S.dark?'Light':'Dark'} pastel" onclick="set({dark:!S.dark})">${ic(S.dark?'sun':'moon')}</button>
+  </div>
+  <div class="body">
+    ${S.vertical ? `<nav class="vtabs ${S.rail?'rail':''}" id="vtabs" aria-label="Tabs"><h4><span class="lbl">Tabs</span>
+        <button class="x" id="railBtn" aria-label="${S.rail?'Expand':'Collapse'} tabs" title="${S.rail?'Expand':'Collapse'} (Ctrl+Shift+B)" onclick="toggleRail()">${ic(S.rail?'chevR':'chevL',15)}</button></h4>${tabsV}
+      <button class="newtab" title="New tab" onclick="newTab()">${ic('plus',16)}<span class="lbl">New tab</span></button></nav>` : ''}
+    ${hasDoc ? `<aside class="side ${S.sidebar?'':'closed'}" id="side"><div class="sidehead"><div class="seg">
+        <button class="${S.sideMode==='outline'?'on':''}" onclick="set({sideMode:'outline'})">Outline</button>
+        <button class="${S.sideMode==='thumbs'?'on':''}" onclick="set({sideMode:'thumbs'})">Pages</button></div>
+        <button class="x" aria-label="Collapse contents" title="Collapse (Ctrl+B)" onclick="toggleSide()">${ic('chevL',15)}</button></div>
+      ${S.sideMode==='outline'
+        ? `<div class="outline">${d.outline.map(([t,l,on])=>`<button class="ol l${l} ${on?'on':''}">${t}</button>`).join('')}</div>`
+        : `<div class="thumbs">${[-1,0,1,2].map(o=>`<button class="th ${o===0?'on':''}"><i><b></b><b></b><b></b><b></b></i>${d.page+o}</button>`).join('')}</div>`}
+      </aside>` : ''}
+    <main class="well" id="well">
+      ${hasDoc ? `${S.find?`<div class="find" role="search">${ic('search',16)}
+          <input id="q" aria-label="Find in document" value="${esc(d.q)}" oninput="DOCS[S.tab].q=this.value;S.cur[S.tab]=0;render();refocus()">
+          <button class="chip ${S.fuzzy?'on':''}" title="Typo-tolerant matching" onclick="set({fuzzy:!S.fuzzy})">Fuzzy</button>
+          <span class="count">${total?`${ci+1} of ${total}`:'No results'}</span>
+          <button class="x" aria-label="Previous match" onclick="step(-1)">${ic('up',15)}</button>
+          <button class="x" aria-label="Next match" onclick="step(1)">${ic('down',15)}</button>
+          <button class="x" aria-label="Close find" onclick="set({find:false})">${ic('x',14)}</button></div>`:''}
+        <div class="pages">${page(d.p1,d.page,pop)}${page(d.p2,d.page+1,ink)}</div>`
+      : `<div class="empty">${ic('doc',34)}<h3>Open a PDF</h3><p>Or drop a file anywhere in this window.</p>
+          <button class="primary" onclick="newTab()">Open file…</button>
+          <div class="recent">${DOCS.map((x,i)=>`<button onclick="reopen(${i})">${ic('doc',16)} ${x.title}<small>${x.pages} pages</small></button>`).join('')}</div></div>`}
+    </main>
+  </div>`;
+  bindDrag();
+}
+
+let focusQ=false;
+function refocus(){ const el=document.getElementById('q'); if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length);} }
+function set(p){ Object.assign(S,p); render(); }
+// Collapse toggles flip classes on the live DOM (no re-render) so the width transition animates.
+function toggleSide(){ S.sidebar=!S.sidebar; document.getElementById('side')?.classList.toggle('closed',!S.sidebar); document.getElementById('sideBtn')?.classList.toggle('on',S.sidebar); }
+function toggleRail(){ S.rail=!S.rail; const v=document.getElementById('vtabs'), b=document.getElementById('railBtn'); if(!v) return;
+  v.classList.toggle('rail',S.rail); b.innerHTML=ic(S.rail?'chevR':'chevL',15); b.title=(S.rail?'Expand':'Collapse')+' (Ctrl+Shift+B)'; b.setAttribute('aria-label',(S.rail?'Expand':'Collapse')+' tabs'); }
+function zoom(dz){ set({zoom:Math.min(300,Math.max(50,S.zoom+dz))}); }
+function step(dir){ S.cur[S.tab]+=dir; render(); document.getElementById('cur')?.scrollIntoView({block:'center',behavior:'smooth'}); }
+function closeTab(i){ S.open=S.open.filter(x=>x!==i); render(); }
+function reopen(i){ if(!S.open.includes(i)) S.open.push(i); set({tab:i}); }
+function newTab(){ const c=DOCS.map((_,i)=>i).find(i=>!S.open.includes(i)); c===undefined ? hint('Opens the file dialog') : reopen(c); }
+let ht; function hint(t){ const h=document.getElementById('hint'); h.textContent=t; h.classList.add('show'); clearTimeout(ht); ht=setTimeout(()=>h.classList.remove('show'),1600); }
+
+// Tab drag: reorder inside the strip; drag it away to "tear off" into a new window.
+function bindDrag(){
+  document.querySelectorAll('[data-tab]').forEach(el => el.onpointerdown = e => {
+    if(e.target.closest('.x')) return;
+    const id=+el.dataset.tab, sx=e.clientX, sy=e.clientY; let ghost=null;
+    const move = ev => {
+      const dx=ev.clientX-sx, dy=ev.clientY-sy;
+      if(!ghost && Math.hypot(dx,dy)>6){ ghost=document.createElement('div'); ghost.className='ghost'; ghost.textContent=DOCS[id].title; document.body.appendChild(ghost); el.classList.add('drag'); }
+      if(!ghost) return;
+      const out = S.vertical ? Math.abs(dx)>140 : Math.abs(dy)>60;
+      ghost.style.left=ev.clientX+12+'px'; ghost.style.top=ev.clientY+8+'px';
+      ghost.textContent = out ? '↗ New window: '+DOCS[id].title : DOCS[id].title;
+      if(!out){ // live reorder
+        const over=[...document.querySelectorAll('[data-tab]')].find(t=>{const r=t.getBoundingClientRect(); return S.vertical? ev.clientY>r.top&&ev.clientY<r.bottom : ev.clientX>r.left&&ev.clientX<r.right;});
+        if(over && +over.dataset.tab!==id){ const a=S.open.indexOf(id), b=S.open.indexOf(+over.dataset.tab); S.open.splice(a,1); S.open.splice(b,0,id); render(); document.querySelector(`[data-tab="${id}"]`)?.classList.add('drag'); }
+      }
+      ghost.dataset.out = out?1:'';
+    };
+    const up = () => {
+      removeEventListener('pointermove',move); removeEventListener('pointerup',up);
+      if(ghost){ const out=ghost.dataset.out; ghost.remove(); document.querySelectorAll('.drag').forEach(x=>x.classList.remove('drag'));
+        if(out){ if(S.open.length>1){ S.open=S.open.filter(x=>x!==id); render(); hint('Torn off into its own window (in the real app)'); } else hint('Last tab: the whole window moves'); } }
+    };
+    addEventListener('pointermove',move); addEventListener('pointerup',up);
+  });
+}
+addEventListener('keydown', e => {
+  if((e.ctrlKey||e.metaKey) && e.key==='f'){ e.preventDefault(); set({find:true}); refocus(); }
+  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='b'){ e.preventDefault(); e.shiftKey ? (S.vertical ? toggleRail() : set({vertical:true})) : toggleSide(); }
+  if(e.key==='Escape' && S.find){ set({find:false}); }
+  if(e.key==='Enter' && document.activeElement?.id==='q'){ step(e.shiftKey?-1:1); refocus(); }
+  if((e.ctrlKey||e.metaKey) && (e.key==='='||e.key==='+')){ e.preventDefault(); zoom(10); }
+  if((e.ctrlKey||e.metaKey) && e.key==='-'){ e.preventDefault(); zoom(-10); }
+});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Pastel
+GenericName=PDF Reader
+Comment=Minimal, fast PDF reader with tabs
+Exec=pastel %F
+Icon=application-pdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=pastel
