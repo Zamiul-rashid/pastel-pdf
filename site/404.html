@@ -17,7 +17,7 @@
     background: var(--app); color: var(--text); font: 400 1.0625rem/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { width: min(440px, 100%); background: var(--surface); border-radius: 16px; padding: 36px 28px; text-align: center;
     box-shadow: 0 1px 2px var(--shadow), 0 16px 40px -20px var(--shadow); }
-  svg { width: 56px; height: 56px; }
+  #logo { display: block; margin: 0 auto; }
   h1 { margin: 18px 0 6px; font-size: 1.75rem; line-height: 1.15; letter-spacing: -.02em; font-weight: 650; }
   p { margin: 0; color: var(--sub); }
   .find { display: inline-block; margin: 18px 0 0; padding: 2px 8px; border-radius: 6px; background: var(--well); border: 1px solid var(--border);
@@ -30,14 +30,7 @@
 </head>
 <body>
 <main>
-  <svg viewBox="0 0 256 256" aria-hidden="true">
-    <rect x="8" y="8" width="240" height="240" rx="56" fill="#8E7CD8"/>
-    <path d="M76 44h76l40 40v120a12 12 0 0 1-12 12H76a12 12 0 0 1-12-12V56a12 12 0 0 1 12-12z" fill="#FFFFFF"/>
-    <path d="M152 44v28a12 12 0 0 0 12 12h28z" fill="#EEE8FA"/>
-    <rect x="88" y="104" width="80" height="12" rx="6" fill="#B9A8EC"/>
-    <rect x="88" y="132" width="80" height="12" rx="6" fill="#B9A8EC"/>
-    <rect x="88" y="160" width="52" height="12" rx="6" fill="#6F5EC0"/>
-  </svg>
+  <img id="logo" src="icon.svg" alt="" width="56" height="56">
   <h1>No matches for this page</h1>
   <p>Even fuzzy search couldn't find it. The link may be old, or the address mistyped.</p>
   <p class="find" id="path">0 of 0</p>
@@ -47,7 +40,9 @@
 <script>
   // Point "home" at the site root whether it is served at /pastel-pdf/ or at /.
   var p = location.pathname, i = p.indexOf("/pastel-pdf/");
-  document.getElementById("home").href = i >= 0 ? p.slice(0, i + 12) : "/";
+  var base = i >= 0 ? p.slice(0, i + 12) : "/";
+  document.getElementById("home").href = base;
+  document.getElementById("logo").src = base + "icon.svg";
   document.getElementById("path").textContent = decodeURIComponent(p).slice(0, 60) + "  ·  0 of 0";
 </script>
 </body>
