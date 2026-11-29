@@ -639,7 +639,11 @@ fn extract_text(page: &PdfPage, info: &PageInfo) -> PageText {
                     })
             })
             .or_else(|| {
-                link.destination()
+                // A bare /Dest only: a GoToR action's destination is a page of another file.
+                link.action()
+                    .is_none()
+                    .then(|| link.destination())
+                    .flatten()
                     .and_then(|d| d.page_index().ok())
                     .map(|i| Link::Page(i as u32))
             });
