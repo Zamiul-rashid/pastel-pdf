@@ -1,0 +1,90 @@
+name: macOS smoke test
+# Installs the released .dmg on real macOS (Apple silicon + Intel), opens PDFs, screenshots the
+# window and checks the app stays up. Screenshots and logs are attached to the run.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test (empty = latest)"
+        required: false
+        default: ""
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            dmg: Pastel-macOS-arm64.dmg
+          - runner: macos-15-intel
+            dmg: Pastel-macOS-x64.dmg
+    runs-on: ${{ matrix.runner }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      DMG: ${{ matrix.dmg }}
+    steps:
+      - name: Install Pastel.app from the release .dmg
+        run: |
+          set -euo pipefail
+          gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern "$DMG"
+          mnt=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
+          cp -R "$mnt/Pastel.app" /Applications/
+          hdiutil detach "$mnt"
+          codesign --verify --deep --strict /Applications/Pastel.app
+          /Applications/Pastel.app/Contents/MacOS/pastel --version | tee version.txt
+          grep -q "PDFium: ok" version.txt
+
+      - name: Make sample PDFs
+        run: |
+          set -euo pipefail
+          chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          "$chrome" --headless=new --no-pdf-header-footer --print-to-pdf="$PWD/website.pdf" \
+            https://zamiul-rashid.github.io/pastel-pdf/ >/dev/null 2>&1 || true
+          for i in $(seq 1 300); do echo "Pastel smoke test line $i"; done > notes.txt
+          cupsfilter notes.txt > notes.pdf 2>/dev/null
+          [ -s website.pdf ] || cp notes.pdf website.pdf
+          ls -la ./*.pdf
+
+      - name: Launch with a file argument, screenshot
+        run: |
+          set -euo pipefail
+          mkdir -p shots
+          PASTEL_STATS=1 /Applications/Pastel.app/Contents/MacOS/pastel "$PWD/website.pdf" > pastel.log 2>&1 &
+          echo $! > pid
+          sleep 20
+          screencapture -x shots/1-launched.png
+          kill -0 "$(cat pid)" || { echo "::error::Pastel exited"; cat pastel.log; exit 1; }
+
+      - name: Open a second PDF the Finder way (open -a), screenshot
+        run: |
+          set -euo pipefail
+          open -a /Applications/Pastel.app "$PWD/notes.pdf"
+          sleep 10
+          screencapture -x shots/2-open-a.png
+          kill -0 "$(cat pid)" || { echo "::error::Pastel exited"; exit 1; }
+          echo "Pastel processes:"; pgrep -lx pastel || true
+
+      - name: Quit and show the log
+        if: always()
+        run: |
+          kill "$(cat pid)" 2>/dev/null || true
+          sleep 2
+          cat pastel.log || true
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: macos-smoke-${{ matrix.runner }}
+          path: |
+            shots/
+            pastel.log
+            version.txt
