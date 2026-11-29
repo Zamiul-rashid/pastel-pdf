@@ -1,6 +1,6 @@
 [package]
 name = "pastel"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Minimal, fast PDF reader with tear-off tabs, built on PDFium"
 license = "GPL-3.0-or-later"
