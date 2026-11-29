@@ -1429,7 +1429,13 @@ impl Tab {
                     match link {
                         Some(Link::Page(p)) if self.tool == Tool::Select => self.goto(p),
                         Some(Link::Uri(u)) if self.tool == Tool::Select => {
-                            ctx.open_url(egui::OpenUrl::new_tab(u))
+                            // Web and mail only: never file:, smb:, javascript: or app schemes.
+                            let ok = ["http://", "https://", "mailto:"]
+                                .iter()
+                                .any(|s| u.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)));
+                            if ok {
+                                ctx.open_url(egui::OpenUrl::new_tab(u))
+                            }
                         }
                         _ => {
                             self.sel = None;
