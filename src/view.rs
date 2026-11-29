@@ -140,6 +140,8 @@ pub struct Tab {
     pub hl_color: usize,
     pub ink_color: usize,
     pub ink_width: f32,
+    /// A one-finger touch drag in Select mode scrolls instead of selecting text.
+    touch_pan: bool,
     stroke: Vec<Pos2>,
     stroke_page: u32,
     overlays: Vec<Overlay>,
@@ -219,6 +221,7 @@ impl Tab {
             hl_color: 0,
             ink_color: 0,
             ink_width: 2.0,
+            touch_pan: false,
             stroke: vec![],
             stroke_page: 0,
             overlays: vec![],
@@ -1143,6 +1146,34 @@ impl Tab {
         } * prefs.scroll_speed;
         let mut animating = false;
 
+        // Touch: one finger scrolls (in Select mode; tools still draw with a finger), two fingers
+        // pan, pinch zooms (part of zoom_delta). The finger moves the page 1:1, then flings.
+        let (touching, multi) = ui.input(|i| (i.any_touches(), i.multi_touch()));
+        if touching && self.tool == Tool::Select && resp.drag_started_by(PointerButton::Primary) {
+            self.touch_pan = true;
+        }
+        let pan = if let Some(m) = multi {
+            self.touch_pan = false;
+            self.selecting = false;
+            self.stroke.clear();
+            m.translation_delta
+        } else if self.touch_pan && resp.dragged_by(PointerButton::Primary) {
+            resp.drag_delta()
+        } else {
+            Vec2::ZERO
+        };
+        if self.touch_pan && pan == Vec2::ZERO {
+            self.velocity *= (-dt * 12.0).exp(); // finger held still: no fling on lift
+        }
+        if self.touch_pan && resp.drag_stopped() {
+            self.touch_pan = false;
+            if self.velocity.length() > 250.0 {
+                self.momentum = self.velocity;
+                animating = true;
+            }
+        }
+        let scroll = scroll + pan;
+
         if hovered && (zoom_delta - 1.0).abs() > 1e-4 {
             self.fit = None;
             self.set_zoom(self.zoom * zoom_delta, pointer, now);
@@ -1340,7 +1371,7 @@ impl Tab {
                         ctx.set_cursor_icon(CursorIcon::Text);
                     }
                 }
-                if resp.drag_started_by(PointerButton::Primary) {
+                if resp.drag_started_by(PointerButton::Primary) && !self.touch_pan {
                     let press = ui.input(|i| i.pointer.press_origin()).or(pointer);
                     self.sel = None;
                     self.sel_popup = false;
