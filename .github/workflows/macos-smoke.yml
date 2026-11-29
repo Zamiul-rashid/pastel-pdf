@@ -32,9 +32,11 @@ jobs:
       TAG: ${{ inputs.tag }}
       DMG: ${{ matrix.dmg }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: inputs.tag == 'source'
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
         if: inputs.tag == 'source'
       - name: Build the .dmg from this commit
         if: inputs.tag == 'source'
@@ -97,7 +99,7 @@ jobs:
           sleep 2
           cat pastel.log || true
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         if: always()
         with:
           name: macos-smoke-${{ matrix.runner }}
