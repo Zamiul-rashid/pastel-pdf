@@ -239,16 +239,21 @@ pub(crate) fn bind_pdfium() -> Result<Pdfium, String> {
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
     {
+        // Next to the exe first (Windows zip/installer), so a stray ../lib/pdfium.dll can't shadow it.
+        dirs.push(exe_dir.clone());
         dirs.push(exe_dir.join("../Frameworks")); // macOS .app bundle
         dirs.push(exe_dir.join("../Resources"));
         dirs.push(exe_dir.join("../lib")); // Linux /usr/bin → /usr/lib/pastel layout
         dirs.push(exe_dir.join("../lib/pastel"));
         dirs.push(exe_dir.join("../lib/pastel-pdf")); // the .deb (package is "pastel-pdf")
-        dirs.push(exe_dir);
+        // The repo's pdfium/ only for a binary still inside this repo's target/ (cargo run):
+        // a shipped exe must not look in the build machine's paths.
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+        if exe_dir.starts_with(repo.join("target")) {
+            dirs.push(repo.join("pdfium/lib"));
+            dirs.push(repo.join("pdfium/bin"));
+        }
     }
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("pdfium");
-    dirs.push(dev.join("lib"));
-    dirs.push(dev.join("bin"));
     for d in &dirs {
         if let Ok(b) = Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(d)) {
             return Ok(Pdfium::new(b));
@@ -803,6 +808,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
 
     /// Opens a real PDF through PDFium, adds a highlight, ink and a note, hides/unhides,
     /// deletes, and saves — the whole annotation path without a UI.
