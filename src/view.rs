@@ -859,6 +859,12 @@ impl Tab {
     }
 
     /// Texture memory held by this tab (page tiles + thumbnails).
+    /// Work that would be lost if we quit now: unsaved edits, a note being typed, or an
+    /// annotation the PDFium thread hasn't applied yet.
+    pub fn has_unsaved(&self) -> bool {
+        self.dirty || self.note.is_some() || !self.annot_inflight.is_empty()
+    }
+
     pub fn gpu_bytes(&self) -> usize {
         self.tile_bytes
             + self

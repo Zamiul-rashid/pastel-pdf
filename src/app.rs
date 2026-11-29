@@ -658,7 +658,7 @@ fn window_ui(sh: &mut Shared, vid: ViewportId, ui: &mut Ui) {
 
     // Messages from a second launch ("open with Pastel", or a newer version taking over).
     if vid == ViewportId::ROOT {
-        let unsaved = sh.windows.iter().flat_map(|w| w.tabs.iter()).any(|t| t.dirty);
+        let unsaved = sh.windows.iter().flat_map(|w| w.tabs.iter()).any(|t| t.has_unsaved());
         crate::UNSAVED.store(unsaved, std::sync::atomic::Ordering::Relaxed);
         let mut paths = vec![];
         for msg in sh.ipc.try_iter().collect::<Vec<_>>() {
