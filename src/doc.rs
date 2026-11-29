@@ -267,6 +267,12 @@ pub(crate) fn bind_pdfium() -> Result<Pdfium, String> {
 struct Doc {
     pdf: PdfDocument<'static>,
     pages: Vec<PageInfo>,
+    /// The file it was read from and its mtime then: Save refuses to overwrite a newer file.
+    disk: (PathBuf, Option<std::time::SystemTime>),
+}
+
+fn mtime(p: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
 struct Worker {
@@ -363,12 +369,16 @@ impl Worker {
                     });
                 }
                 Cmd::Save { id, path } => {
-                    let r = match self.docs.get(&id) {
+                    let r = match self.docs.get_mut(&id) {
+                        Some(d) if d.disk.0 == path && d.disk.1.is_some() && mtime(&path).is_some_and(|m| Some(m) != d.disk.1) => {
+                            Err("another program changed the file since it was opened (use Save As)".into())
+                        }
                         Some(d) => d
                             .pdf
                             .save_to_bytes()
                             .map_err(|e| e.to_string())
-                            .and_then(|b| atomic_write(&path, &b).map_err(|e| e.to_string())),
+                            .and_then(|b| atomic_write(&path, &b).map_err(|e| e.to_string()))
+                            .map(|()| d.disk = (path.clone(), mtime(&path))),
                         None => Err("document closed".into()),
                     };
                     self.send(match r {
@@ -449,6 +459,7 @@ impl Worker {
                 });
             }
         };
+        let stamp = mtime(path);
         // Read into memory: the file is not held open, so saving over it works on every OS.
         let bytes = match std::fs::read(path) {
             Ok(b) => b,
@@ -472,7 +483,7 @@ impl Worker {
                         outline,
                     },
                 });
-                self.docs.insert(id, Doc { pdf, pages });
+                self.docs.insert(id, Doc { pdf, pages, disk: (path.to_path_buf(), stamp) });
             }
             Err(PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError)) => {
                 self.send(Res::OpenFailed {
@@ -830,7 +841,7 @@ mod tests {
         let mut pdf = pdfium.create_new_pdf().unwrap();
         pdf.pages_mut().create_page_at_end(PdfPagePaperSize::a4()).unwrap();
         let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
-        let doc = Doc { pdf, pages };
+        let doc = Doc { pdf, pages, disk: (PathBuf::new(), None) };
         let butter = crate::theme::HL[0].1; // #FFE98A: opaque blue channel 138
         let marker = Color32::from_rgba_unmultiplied(butter.r(), butter.g(), butter.b(), 110);
         let op = AnnotOp::Ink { strokes: vec![vec![pos2(100.0, 200.0), pos2(240.0, 200.0)]], color: marker, width: 14.0 };
@@ -876,7 +887,7 @@ mod tests {
         };
         let pdf = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
         let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
-        let doc = Doc { pdf, pages };
+        let doc = Doc { pdf, pages, disk: (PathBuf::new(), None) };
         let hl = AnnotOp::Highlight {
             rects: vec![Rect::from_min_size(
                 pos2(100.0, 100.0),
