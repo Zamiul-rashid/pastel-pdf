@@ -593,8 +593,9 @@ fn render_tile(page: &PdfPage, info: &PageInfo, key: &TileKey) -> Result<ColorIm
 pub const THUMB_W: f32 = 180.0;
 
 fn render_thumb(page: &PdfPage, info: &PageInfo, rot: u8) -> Result<ColorImage, PdfiumError> {
-    let (w, _) = rotated_size(info, rot);
-    let mut cfg = PdfRenderConfig::new().scale_page_by_factor(THUMB_W / w);
+    let (w, h) = rotated_size(info, rot);
+    // Cap the height too: a 1:50 page would become a 180 x 9000 texture, over wgpu's 8192 limit (panic).
+    let mut cfg = PdfRenderConfig::new().scale_page_by_factor((THUMB_W / w).min(4.0 * THUMB_W / h));
     if rot % 4 != 0 {
         cfg = cfg.rotate(rotation(rot), true);
     }
