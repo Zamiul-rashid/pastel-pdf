@@ -56,3 +56,7 @@ packaging/install-linux.sh --default
 ## Layout
 
 `src/doc.rs` is the PDFium thread (rendering, text, annotations, saving). `src/view.rs` is one document: layout, tiles, scrolling, selection, find, tools. `src/app.rs` holds the windows, tabs, toolbar and session. `src/search.rs` is the search code and `src/theme.rs` the palette and icons.
+
+## License
+
+Pastel is free software under the [GNU GPL v3 or later](LICENSE). You may use, study, share and change it; if you distribute a modified version, you must release its source under the same license. PDFium is BSD-3-Clause and Apache-2.0 (its licenses ship with every package).

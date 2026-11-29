@@ -36,7 +36,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 Zamiul Rashid. MIT License.</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 Zamiul Rashid. GPL-3.0-or-later.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

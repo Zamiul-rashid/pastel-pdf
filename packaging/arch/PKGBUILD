@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Minimal, fast PDF reader with tear-off tabs, built on PDFium"
 arch=('x86_64')
 url="https://zamiul-rashid.github.io/pastel-pdf/"
-license=('MIT' 'BSD-3-Clause')
+license=('GPL-3.0-or-later' 'BSD-3-Clause')
 depends=('glibc' 'gcc-libs' 'libxkbcommon' 'hicolor-icon-theme')
 optdepends=('vulkan-icd-loader: Vulkan rendering'
             'libglvnd: OpenGL/EGL rendering fallback'

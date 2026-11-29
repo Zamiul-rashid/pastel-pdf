@@ -10,7 +10,7 @@ Name:           pastel-pdf
 Version:        %{pkgver}
 Release:        1
 Summary:        Minimal, fast PDF reader with tear-off tabs
-License:        MIT AND BSD-3-Clause AND Apache-2.0 AND FTL AND IJG AND Zlib AND ICU
+License:        GPL-3.0-or-later AND BSD-3-Clause AND Apache-2.0 AND FTL AND IJG AND Zlib AND ICU
 URL:            https://zamiul-rashid.github.io/pastel-pdf/
 ExclusiveArch:  x86_64
 Requires:       hicolor-icon-theme

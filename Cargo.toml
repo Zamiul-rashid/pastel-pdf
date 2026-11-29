@@ -3,7 +3,7 @@ name = "pastel"
 version = "0.2.0"
 edition = "2024"
 description = "Minimal, fast PDF reader with tear-off tabs, built on PDFium"
-license = "MIT"
+license = "GPL-3.0-or-later"
 repository = "https://github.com/Zamiul-rashid/pastel-pdf"
 homepage = "https://zamiul-rashid.github.io/pastel-pdf/"
 
