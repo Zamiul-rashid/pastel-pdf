@@ -152,6 +152,10 @@ mod macos {
     unsafe extern "C" fn open_urls(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject, urls: *mut NSArray<NSURL>) {
         let (Some(urls), Some(tx)) = (unsafe { urls.as_ref() }, TX.get()) else { return };
         for url in urls.iter() {
+            // Only file:// URLs: path() of https://host/etc/passwd would be "/etc/passwd".
+            if !unsafe { url.isFileURL() } {
+                continue;
+            }
             if let Some(path) = unsafe { url.path() } {
                 let _ = tx.send(Ipc::Open(path.to_string().into()));
             }
