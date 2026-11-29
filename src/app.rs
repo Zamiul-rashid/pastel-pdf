@@ -141,6 +141,8 @@ struct Window {
     outer: Option<Rect>, // last known outer rect
     spawn: Option<(Pos2, Vec2)>,
     confirm: Option<Confirm>,
+    /// The close prompt's "Save": close once the saves report back; a failed save keeps the tab.
+    close_when_saved: Option<Confirm>,
     title: String,
     decorated: Option<bool>,
 }
@@ -156,6 +158,7 @@ impl Window {
             outer: None,
             spawn: None,
             confirm: None,
+            close_when_saved: None,
             title: String::new(),
             decorated: None,
         }
@@ -1022,19 +1025,28 @@ fn window_ui(sh: &mut Shared, vid: ViewportId, ui: &mut Ui) {
                     .filter(|t| targets.contains(&t.id) && t.dirty)
                 {
                     if c == 1 {
-                        t.save(tx, None); // the doc thread saves before it handles the close
+                        t.save(tx, None);
+                    } else {
+                        t.dirty = false;
                     }
-                    t.dirty = false;
                 }
-                match confirm {
-                    Confirm::CloseTab(id) => acts.push(Act::CloseTab {
-                        vid,
-                        doc: id,
-                        force: true,
-                    }),
-                    Confirm::CloseWindow => acts.push(Act::CloseWindow(vid)),
-                }
+                win.close_when_saved = Some(confirm); // closed below, now or once Saved arrives
             }
+        }
+    }
+    if let Some(confirm) = win.close_when_saved {
+        let mine = |t: &&Tab| match confirm {
+            Confirm::CloseTab(id) => t.id == id,
+            Confirm::CloseWindow => true,
+        };
+        if win.tabs.iter().filter(mine).any(|t| t.save_failed) {
+            win.close_when_saved = None; // the toast says why; the edits stay open
+        } else if !win.tabs.iter().filter(mine).any(|t| t.dirty) {
+            win.close_when_saved = None;
+            acts.push(match confirm {
+                Confirm::CloseTab(id) => Act::CloseTab { vid, doc: id, force: true },
+                Confirm::CloseWindow => Act::CloseWindow(vid),
+            });
         }
     }
 

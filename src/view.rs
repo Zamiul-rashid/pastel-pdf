@@ -151,6 +151,8 @@ pub struct Tab {
     redo: Vec<Undo>,
     annot_inflight: VecDeque<bool>,
     pub dirty: bool,
+    /// The last save failed (the close prompt then keeps the tab open).
+    pub save_failed: bool,
     note: Option<(u32, Pos2, String)>,
     pub current_page: u32,
     goto_after_load: Option<u32>,
@@ -232,6 +234,7 @@ impl Tab {
             redo: vec![],
             annot_inflight: VecDeque::new(),
             dirty: false,
+            save_failed: false,
             note: None,
             current_page: 0,
             goto_after_load: start_page,
@@ -380,7 +383,10 @@ impl Tab {
                 self.path = path;
                 self.say(ctx, "Saved");
             }
-            Res::SaveFailed { err, .. } => self.say(ctx, format!("Save failed: {err}")),
+            Res::SaveFailed { err, .. } => {
+                self.save_failed = true;
+                self.say(ctx, format!("Save failed: {err}"));
+            }
         }
         let _ = tx;
         false
@@ -445,6 +451,7 @@ impl Tab {
     }
 
     pub fn save(&mut self, tx: &Sender<Cmd>, path: Option<PathBuf>) {
+        self.save_failed = false;
         let _ = tx.send(Cmd::Save {
             id: self.id,
             path: path.unwrap_or_else(|| self.path.clone()),
