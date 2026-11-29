@@ -233,7 +233,7 @@ pub fn spawn(waker: Waker) -> (Sender<Cmd>, Receiver<Res>) {
     (cmd_tx, res_rx)
 }
 
-fn bind_pdfium() -> Result<Pdfium, String> {
+pub(crate) fn bind_pdfium() -> Result<Pdfium, String> {
     let mut dirs: Vec<PathBuf> = vec![];
     if let Some(exe_dir) = std::env::current_exe()
         .ok()

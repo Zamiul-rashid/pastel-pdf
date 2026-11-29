@@ -108,7 +108,32 @@ fn icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")).unwrap_or_default()
 }
 
+/// `pastel-pdf --version`: prints the version and whether PDFium loads (used to smoke-test packages).
+fn print_version() {
+    #[cfg(windows)]
+    {
+        // The release exe is a GUI-subsystem app with no console; borrow the parent's, unless
+        // stdout is already redirected (pipe/file), which works without it.
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetStdHandle(n: u32) -> isize;
+            fn AttachConsole(pid: u32) -> i32;
+        }
+        unsafe {
+            if matches!(GetStdHandle(-11i32 as u32), 0 | -1) {
+                AttachConsole(u32::MAX); // ATTACH_PARENT_PROCESS
+            }
+        }
+    }
+    let pdfium = if doc::bind_pdfium().is_ok() { "ok" } else { "not found" };
+    println!("pastel-pdf {VERSION} (PDFium: {pdfium})");
+}
+
 fn main() -> eframe::Result {
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version" || a == "-V") {
+        print_version();
+        return Ok(());
+    }
     let paths: Vec<PathBuf> = std::env::args_os()
         .skip(1)
         .map(PathBuf::from)
