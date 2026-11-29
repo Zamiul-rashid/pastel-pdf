@@ -1590,6 +1590,9 @@ impl Tab {
             self.render_q = want;
         }
         let q = self.render_q;
+        // Zooming out faster than the debounce leaves render_q much finer than needed: don't
+        // render new tiles at that stale bucket (hundreds of MB); thumbnails cover the gap.
+        let stale = q > want + 1;
         let sb = doc::bucket_scale(q);
         let prefetch = c.expand2(vec2(0.0, c.height() * 0.35)); // render ahead: smooth without wasting work
         let mut complete = HashMap::new();
@@ -1657,7 +1660,7 @@ impl Tab {
                         if tr.intersects(c) {
                             missing = true;
                         }
-                        if self.pending.insert(key) {
+                        if !stale && self.pending.insert(key) {
                             let _ = tx.send(Cmd::Tile { id: self.id, key });
                         }
                     }
