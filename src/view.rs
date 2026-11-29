@@ -1572,9 +1572,11 @@ impl Tab {
                 (((need.right() - sr.left()) / t).ceil() as u32).min(pw.div_ceil(TILE)),
                 (((need.bottom() - sr.top()) / t).ceil() as u32).min(ph.div_ceil(TILE)),
             );
+            // Absurd page sizes ask for millions of tiles at the coarsest bucket: thumbnail only.
+            let too_many = tx1.saturating_sub(tx0) as u64 * ty1.saturating_sub(ty0) as u64 > 4096;
             let mut have = vec![];
-            let mut missing = false;
-            for ty in ty0..ty1 {
+            let mut missing = too_many;
+            for ty in if too_many { 0..0 } else { ty0..ty1 } {
                 for tx_ in tx0..tx1 {
                     let key = TileKey {
                         page: i as u32,
