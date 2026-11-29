@@ -206,7 +206,8 @@ pub struct Shared {
     windows: Vec<Window>,
     tx: Sender<Cmd>,
     rx: Receiver<Res>,
-    ipc: Receiver<PathBuf>,
+    ipc: Receiver<crate::Ipc>,
+    quitting: bool,
     viewports: Arc<Mutex<Vec<ViewportId>>>,
     next_doc: DocId,
     next_win: u64,
@@ -233,7 +234,7 @@ impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         paths: Vec<PathBuf>,
-        ipc: Receiver<PathBuf>,
+        ipc: Receiver<crate::Ipc>,
     ) -> Self {
         let ctx = cc.egui_ctx.clone();
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -252,6 +253,7 @@ impl App {
             tx,
             rx,
             ipc,
+            quitting: false,
             viewports,
             next_doc: 1,
             next_win: 1,
@@ -653,9 +655,26 @@ fn window_ui(sh: &mut Shared, vid: ViewportId, ui: &mut Ui) {
     let Some(wi) = sh.win_index(vid) else { return };
     let mut acts: Vec<Act> = vec![];
 
-    // Paths from a second launch ("open with Pastel") land in the main window.
+    // Messages from a second launch ("open with Pastel", or a newer version taking over).
     if vid == ViewportId::ROOT {
-        let paths: Vec<PathBuf> = sh.ipc.try_iter().collect();
+        let unsaved = sh.windows.iter().flat_map(|w| w.tabs.iter()).any(|t| t.dirty);
+        crate::UNSAVED.store(unsaved, std::sync::atomic::Ordering::Relaxed);
+        let mut paths = vec![];
+        for msg in sh.ipc.try_iter().collect::<Vec<_>>() {
+            match msg {
+                crate::Ipc::Open(p) => paths.push(p),
+                crate::Ipc::Quit => {
+                    // A newer version is starting: exit (eframe saves the session) so it can take over.
+                    sh.quitting = true;
+                    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+                }
+                crate::Ipc::Updated(v) => {
+                    if let Some(t) = sh.windows[wi].tab() {
+                        t.toast = Some((format!("Pastel {v} is installed. Save, then restart Pastel to use it."), ctx.input(|i| i.time) + 6.0)); // shown ~8 s
+                    }
+                }
+            }
+        }
         if !paths.is_empty() {
             acts.push(Act::Open(vid, paths));
             ctx.send_viewport_cmd(ViewportCommand::Focus);
@@ -747,6 +766,7 @@ fn window_ui(sh: &mut Shared, vid: ViewportId, ui: &mut Ui) {
         .filter_map(|w| w.inner.map(|r| (w.vid, r)))
         .collect();
     let n_windows = sh.windows.len();
+    let quitting = sh.quitting;
     let window_ids: Vec<ViewportId> = sh.windows.iter().map(|w| w.vid).collect();
     let gpu_bytes: usize = sh
         .windows
@@ -942,7 +962,7 @@ fn window_ui(sh: &mut Shared, vid: ViewportId, ui: &mut Ui) {
         if dirty {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             win.confirm = Some(Confirm::CloseWindow);
-        } else if vid != ViewportId::ROOT || n_windows > 1 {
+        } else if !quitting && (vid != ViewportId::ROOT || n_windows > 1) {
             if vid == ViewportId::ROOT {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
@@ -1847,13 +1867,27 @@ fn toolbar(
         {
             tab.zoom_step(1.0, now);
         }
-        let fit_w = tab.fit == Some(Fit::Width);
-        if icon_button(ui, Icon::Fit, fit_w, pal, B)
-            .on_hover_text("Fit width")
-            .clicked()
-        {
-            tab.fit = if fit_w { None } else { Some(Fit::Width) };
-        }
+        // Fit menu (Edge-style): the icon shows the current mode.
+        let fit_icon = if tab.fit == Some(Fit::Page) { Icon::FitPage } else { Icon::Fit };
+        let fit_r = icon_button(ui, fit_icon, tab.fit.is_some(), pal, B).on_hover_text("Fit");
+        egui::Popup::menu(&fit_r).show(|ui| {
+            ui.set_min_width(170.0);
+            for (label, fit, ic) in [("Fit to width", Some(Fit::Width), Icon::Fit), ("Fit to page", Some(Fit::Page), Icon::FitPage), ("Actual size (100%)", None, Icon::Doc)] {
+                let selected = if fit.is_some() { tab.fit == fit } else { tab.fit.is_none() && (tab.zoom - 1.0).abs() < 0.001 };
+                let r = ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                    icon(ui.painter(), rect, ic, if selected { pal.accent } else { pal.sub });
+                    ui.add(egui::Button::selectable(selected, label).frame_when_inactive(false))
+                });
+                if r.inner.clicked() {
+                    tab.fit = fit;
+                    if fit.is_none() {
+                        tab.set_zoom(1.0, None, now);
+                    }
+                    ui.close();
+                }
+            }
+        });
         if icon_button(ui, Icon::Rotate, false, pal, B)
             .on_hover_text("Rotate (Ctrl+])")
             .clicked()

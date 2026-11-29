@@ -10,30 +10,86 @@ use crossbeam_channel::{Receiver, unbounded};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
-/// Single instance: if Pastel is already running, hand it our paths and exit.
-/// Otherwise listen for paths from later launches. Returns None when we should exit.
-fn single_instance(paths: &[PathBuf]) -> Option<Receiver<PathBuf>> {
-    use interprocess::local_socket::{
-        GenericNamespaced, ListenerOptions, Stream, ToNsName, prelude::*,
-    };
+/// Messages from later launches to the running instance.
+pub enum Ipc {
+    Open(PathBuf),
+    /// A newer version started and there is no unsaved work: save the session and exit.
+    Quit,
+    /// A different version is installed, but there is unsaved work: tell the user to restart.
+    Updated(String),
+}
+
+/// Set by the UI every frame; read by the IPC thread to decide whether an update may take over.
+pub static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Single instance. Protocol (one connection): "V <version>\n", one path per line, blank line;
+/// the running instance answers "OK" (it opened the paths) or "BYE" (it is older and exits;
+/// the new launch takes over and restores the session). Returns None when we should exit.
+fn single_instance(paths: &[PathBuf]) -> Option<Receiver<Ipc>> {
+    use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream, ToNsName, prelude::*};
+    use std::time::Duration;
     let (tx, rx) = unbounded();
     let Ok(name) = "pastel-pdf-reader.sock".to_ns_name::<GenericNamespaced>() else {
         return Some(rx);
     };
     if let Ok(mut conn) = Stream::connect(name.clone()) {
-        let msg: String = paths.iter().map(|p| format!("{}\n", p.display())).collect();
-        if conn.write_all(msg.as_bytes()).is_ok() {
+        let mut msg = format!("V {VERSION}\n");
+        msg.extend(paths.iter().map(|p| format!("{}\n", p.display())));
+        msg.push('\n');
+        if conn.write_all(msg.as_bytes()).is_err() {
             return None;
+        }
+        // Read the reply on a thread so an old instance that never answers can't hang us.
+        let (rtx, rrx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = BufReader::new(conn).read_line(&mut line);
+            let _ = rtx.send(line);
+        });
+        let reply = rrx.recv_timeout(Duration::from_millis(1500)).unwrap_or_default();
+        if reply.trim() != "BYE" {
+            return None; // handled by the running instance (or a pre-0.1.6 one that doesn't reply)
+        }
+        // The old instance is saving its session and exiting; wait until its socket is gone.
+        for _ in 0..100 {
+            std::thread::sleep(Duration::from_millis(100));
+            if Stream::connect(name.clone()).is_err() {
+                break;
+            }
         }
     }
     // ponytail: if the name is held by a stale socket we just run without single-instance.
     if let Ok(listener) = ListenerOptions::new().name(name).create_sync() {
         std::thread::spawn(move || {
+            let mut quitting = false;
             for conn in listener.incoming().filter_map(Result::ok) {
-                for line in BufReader::new(conn).lines().map_while(Result::ok) {
-                    let p = PathBuf::from(line.trim());
-                    if p.is_file() {
-                        let _ = tx.send(p);
+                let mut reader = BufReader::new(conn);
+                let (mut version, mut opened) = (None, vec![]);
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 0) && !line.trim().is_empty() {
+                    match line.trim().strip_prefix("V ") {
+                        Some(v) => version = Some(v.to_string()),
+                        None => opened.push(PathBuf::from(line.trim())),
+                    }
+                    line.clear();
+                }
+                if quitting {
+                    continue;
+                }
+                let other = version.filter(|v| v != VERSION);
+                let unsaved = UNSAVED.load(std::sync::atomic::Ordering::Relaxed);
+                let bye = other.is_some() && !unsaved;
+                let _ = reader.get_mut().write_all(if bye { b"BYE\n" } else { b"OK\n" });
+                if bye {
+                    quitting = true;
+                    let _ = tx.send(Ipc::Quit);
+                } else {
+                    for p in opened.into_iter().filter(|p| p.is_file()) {
+                        let _ = tx.send(Ipc::Open(p));
+                    }
+                    if let Some(v) = other {
+                        let _ = tx.send(Ipc::Updated(v));
                     }
                 }
                 if let Some(ctx) = CTX.get() {
