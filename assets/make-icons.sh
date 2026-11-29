@@ -1,10 +1,19 @@
 #!/usr/bin/env sh
 # Regenerates icon-256.png, icon.ico and icon.icns from icon.svg (needs ImageMagick + python3).
+# Renders with Chrome/Chromium when available: ImageMagick's built-in SVG renderer drops gradients.
 set -eu
 cd "$(dirname "$0")"
 T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
+CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+if [ -n "$CHROME" ]; then
+  sed 's/width="256" height="256"/width="1024" height="1024"/' icon.svg > "$T/icon.svg"
+  "$CHROME" --headless=new --disable-gpu --no-sandbox --hide-scrollbars --default-background-color=00000000 \
+    --window-size=1024,1024 --screenshot="$T/master.png" "file://$T/icon.svg" >/dev/null 2>&1
+else
+  convert -background none -density 1536 icon.svg -resize 1024x1024 "PNG32:$T/master.png"
+fi
 for s in 16 24 32 48 64 128 256 512 1024; do
-  convert -background none -density 1536 icon.svg -resize ${s}x${s} -depth 8 "PNG32:$T/$s.png"
+  convert "$T/master.png" -filter Lanczos -resize ${s}x${s} -depth 8 "PNG32:$T/$s.png"
 done
 cp "$T/256.png" icon-256.png
 convert "$T/16.png" "$T/24.png" "$T/32.png" "$T/48.png" "$T/64.png" "$T/128.png" "$T/256.png" icon.ico
