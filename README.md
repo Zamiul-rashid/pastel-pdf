@@ -8,6 +8,21 @@ A minimal, fast PDF reader in Rust, modeled on the simplicity of Edge's PDF view
 - **Annotations.** Highlight, pen, eraser and sticky notes, with undo/redo. Saving writes a temporary file and then swaps it in, so a crash can't corrupt your PDF.
 - **Pastel themes.** Light and dark, with an outline and page-thumbnail sidebar.
 
+## Install
+
+Downloads for every platform are on the [website](https://zamiul-rashid.github.io/pastel-pdf/) and the [latest release](https://github.com/Zamiul-rashid/pastel-pdf/releases/latest).
+
+- **Debian / Ubuntu**, from the signed apt repository (updates arrive with `apt upgrade`):
+  ```sh
+  sudo install -d -m 0755 /etc/apt/keyrings
+  curl -fsSL https://zamiul-rashid.github.io/pastel-pdf/apt/pastel-archive-keyring.gpg | sudo tee /etc/apt/keyrings/pastel-archive-keyring.gpg > /dev/null
+  echo "deb [signed-by=/etc/apt/keyrings/pastel-archive-keyring.gpg] https://zamiul-rashid.github.io/pastel-pdf/apt stable main" | sudo tee /etc/apt/sources.list.d/pastel-pdf.list
+  sudo apt update && sudo apt install pastel-pdf
+  ```
+- **Fedora / openSUSE:** `pastel-pdf.x86_64.rpm`. **Arch:** `pastel-pdf-x86_64.pkg.tar.zst` or the `PKGBUILD`.
+- **Windows:** `Pastel-Setup-x64.exe`, or the portable `Pastel-windows-x64.zip`. The installer isn't code-signed, so SmartScreen may ask you to confirm.
+- **macOS 11+:** `Pastel-macOS-arm64.dmg` (Apple silicon) or `Pastel-macOS-x64.dmg` (Intel). The app isn't notarized, so on first launch right-click it and choose Open, or allow it in System Settings → Privacy & Security.
+
 ## Build and run
 
 ```sh
