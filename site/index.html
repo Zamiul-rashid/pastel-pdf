@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pastel, a fast PDF reader</title>
+<meta name="description" content="Pastel is a small, native PDF reader for Windows, macOS and Linux, built on PDFium. Browser-style tabs, refresh-rate scrolling, typo-tolerant search and seven soft themes.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#EAE4F2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17161C" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pastel, a fast PDF reader">
+<meta property="og:description" content="A small native PDF reader on Edge's engine, PDFium. Tabs, smooth scrolling, fuzzy search, seven pastel themes.">
+<meta property="og:url" content="https://zamiul-rashid.github.io/pastel-pdf/">
+<meta property="og:image" content="https://zamiul-rashid.github.io/pastel-pdf/img/lavender-light.webp">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="strip">
+  <nav class="tabs" aria-label="Main">
+    <a class="tab tab-home" href="./" aria-current="page"><img src="icon.svg" alt="" width="20" height="20">Pastel</a>
+    <a class="tab tab-features" href="#features">Features</a>
+    <a class="tab" href="#download">Download</a>
+    <a class="tab tab-minor" href="#install">Install</a>
+    <a class="tab tab-minor" href="#shortcuts">Shortcuts</a>
+    <a class="tab tab-gh" href="https://github.com/Zamiul-rashid/pastel-pdf">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <h1 id="hero-title">Soft on the eyes, fast underneath.</h1>
+      <div class="hero-side">
+        <p class="lede">Pastel is a small native PDF reader for Windows, macOS and Linux, built on PDFium, the engine inside Microsoft Edge. Tabs that work like a browser's, scrolling at your monitor's refresh rate, and search that forgives typos.</p>
+        <div class="cta">
+          <a class="btn btn-primary" id="primary-dl" href="#download">
+            <svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12"/></svg>
+            <span><span class="btn-title" id="primary-title">Download Pastel</span><span class="btn-sub" id="primary-sub">Windows, macOS and Linux</span></span>
+          </a>
+          <a class="btn btn-quiet" href="#download">All downloads</a>
+        </div>
+        <p class="meta">Version 0.2.0 · Free and open source (MIT)</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="stage" aria-label="Pastel screenshot and theme picker">
+    <div class="wrap">
+      <div class="picker" id="picker" hidden>
+        <fieldset class="dots">
+          <legend>Theme <span id="theme-name">Lavender</span></legend>
+          <label style="--dot:#6F5EC0"><input type="radio" name="theme" value="lavender" checked><span class="sr">Lavender</span></label>
+          <label style="--dot:#2F7A59"><input type="radio" name="theme" value="mint"><span class="sr">Mint</span></label>
+          <label style="--dot:#A9552D"><input type="radio" name="theme" value="peach"><span class="sr">Peach</span></label>
+          <label style="--dot:#3D69A8"><input type="radio" name="theme" value="sky"><span class="sr">Sky</span></label>
+          <label style="--dot:#A84A6C"><input type="radio" name="theme" value="rose"><span class="sr">Rose</span></label>
+          <label style="--dot:#85691F"><input type="radio" name="theme" value="sand"><span class="sr">Sand</span></label>
+          <label style="--dot:#5C5F6B"><input type="radio" name="theme" value="graphite"><span class="sr">Graphite</span></label>
+        </fieldset>
+        <fieldset class="seg">
+          <legend class="sr">Mode</legend>
+          <label><input type="radio" name="mode" value="light"><span>Light</span></label>
+          <label><input type="radio" name="mode" value="dark"><span>Dark</span></label>
+          <label><input type="radio" name="mode" value="auto" checked><span>Auto</span></label>
+        </fieldset>
+      </div>
+      <figure class="shot shot-hero">
+        <picture>
+          <source srcset="img/lavender-dark.webp" media="(prefers-color-scheme: dark)">
+          <img id="hero-shot" src="img/lavender-light.webp" width="1180" height="820" fetchpriority="high"
+               alt="Pastel showing the Asymptote manual: three tabs in the top row, a toolbar with page, zoom and annotation tools, the page thumbnails sidebar, and a page with a green Asymptote logo.">
+        </picture>
+      </figure>
+      <p class="shot-note">A real capture of Pastel 0.2.0. The theme picker above uses the same seven palettes as the app.</p>
+    </div>
+  </section>
+
+  <div id="features" class="pages">
+    <section class="page spread" aria-labelledby="f-tabs">
+      <div class="copy">
+        <h2 id="f-tabs">Tabs, the way your browser does them</h2>
+        <p>Open as many PDFs as you like in one window. Drag a tab out and it becomes its own window; drop it onto another window to merge them again.</p>
+        <p>Prefer them down the side? Turn on vertical tabs, then collapse them to an icon rail when you need the room. The window controls sit in the tab row, so no title bar takes up space.</p>
+        <p class="aside">Opening a PDF from your file manager adds a tab to the window you already have.</p>
+      </div>
+      <figure class="shot">
+        <img src="img/vertical-tabs.webp" width="760" height="470" loading="lazy" decoding="async"
+             alt="Pastel in the dark Lavender theme with vertical tabs listing asymptote.pdf, CAD.pdf and shared-mime-info-spec.pdf, each with its page count.">
+      </figure>
+    </section>
+
+    <section class="page spread spread-flip" aria-labelledby="f-speed">
+      <div class="copy">
+        <h2 id="f-speed">Smooth at whatever your display can do</h2>
+        <p>Pages render as tiles on a background thread, so they are never blank while you scroll. Frames are paced to vsync at your monitor's refresh rate, and when nothing moves, Pastel does nothing at all.</p>
+      </div>
+      <dl class="rows" aria-label="Measurements">
+        <div><dt>Scrolling on a 200&nbsp;Hz display</dt><dd>~200 fps</dd></div>
+        <div><dt>Default frame-rate limit</dt><dd>120 fps, vsync-aligned</dd></div>
+        <div><dt>CPU while idle</dt><dd>0%</dd></div>
+        <div><dt>App size</dt><dd>~14 MB</dd></div>
+        <div><dt>.deb download</dt><dd>~7.7 MB</dd></div>
+        <div><dt>GPU</dt><dd>Integrated, by default</dd></div>
+      </dl>
+    </section>
+
+    <section class="page spread-wide" aria-labelledby="f-find">
+      <div class="copy">
+        <h2 id="f-find">Find it, even when you misspell it</h2>
+        <p>Search is typo-tolerant. Type <q class="typed">databse</q> and Pastel finds <q class="found">Database</q>.</p>
+        <p>The matcher, Myers' bit-parallel algorithm, compares characters rather than English words, so it works in any script, Bengali included.</p>
+      </div>
+      <figure class="shot">
+        <picture>
+          <source srcset="img/search-dark.webp" media="(prefers-color-scheme: dark)">
+          <img data-shot="img/search" src="img/search-light.webp" width="1040" height="720" loading="lazy" decoding="async"
+             alt="The Find bar with the query databse, Fuzzy mode on, showing 2 of 48 matches; the word Database is highlighted in the title and in the first paragraph.">
+        </picture>
+      </figure>
+    </section>
+
+    <section class="page spread spread-tall" aria-labelledby="f-settings">
+      <figure class="shot shot-panel">
+        <picture>
+          <source srcset="img/settings-dark.webp" media="(prefers-color-scheme: dark)">
+          <img data-shot="img/settings" src="img/settings-light.webp" width="335" height="606" loading="lazy" decoding="async"
+             alt="Pastel's settings panel: mode Light, Dark or Auto; seven theme swatches; scroll speed and smooth scrolling; frame rate limit from 60 to Max; page cache; and a high-performance GPU switch.">
+        </picture>
+      </figure>
+      <div class="copy">
+        <h2 id="f-settings">A few settings, all of them useful</h2>
+        <p>Seven pastel themes, each in light and dark. Scroll speed, a frame-rate limit and the size of the page cache.</p>
+        <p>A GPU switch that starts on the integrated chip to save power, and live CPU and memory readings so you can see what Pastel costs.</p>
+      </div>
+    </section>
+
+    <section class="page spread" aria-labelledby="f-annotate">
+      <div class="copy">
+        <h2 id="f-annotate">Mark it up, and keep it in the PDF</h2>
+        <p>Highlight, pen, eraser and sticky notes, with undo and redo. Annotations are saved into the PDF itself, so they open anywhere.</p>
+        <p>Saving writes a temporary file and then swaps it in, so a crash mid-save can't corrupt your document.</p>
+        <p class="aside">Also on hand: an outline and page-thumbnail sidebar, fit to width, page or actual size, rotation, and a two-page view.</p>
+      </div>
+      <figure class="shot">
+        <picture>
+          <source srcset="img/annotate-dark.webp" media="(prefers-color-scheme: dark)">
+          <img data-shot="img/annotate" src="img/annotate-light.webp" width="1040" height="820" loading="lazy" decoding="async"
+               alt="A page of the Shared MIME-info specification with one sentence highlighted in yellow, a heading underlined with the purple pen, and a yellow sticky-note icon in the margin. The annotation tools are active in the toolbar.">
+        </picture>
+      </figure>
+    </section>
+  </div>
+
+  <section id="download" class="band" aria-labelledby="dl-title">
+    <div class="wrap">
+      <h2 id="dl-title">Download Pastel</h2>
+      <p class="band-lede">Version 0.2.0 for 64-bit Windows, macOS and Linux. <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases">All releases on GitHub</a></p>
+      <div class="oses">
+        <section class="os" data-os="windows" aria-labelledby="os-win">
+          <h3 id="os-win">Windows</h3>
+          <ul class="files">
+            <li data-pick="windows"><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-Setup-x64.exe"><span class="f-name">Installer</span><span class="f-file">Pastel-Setup-x64.exe</span></a></li>
+            <li><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-windows-x64.zip"><span class="f-name">Portable</span><span class="f-file">Pastel-windows-x64.zip</span></a></li>
+          </ul>
+        </section>
+        <section class="os" data-os="mac" aria-labelledby="os-mac">
+          <h3 id="os-mac">macOS</h3>
+          <ul class="files">
+            <li data-pick="mac-arm"><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-macOS-arm64.dmg"><span class="f-name">Apple Silicon</span><span class="f-file">Pastel-macOS-arm64.dmg</span></a></li>
+            <li data-pick="mac-x64"><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-macOS-x64.dmg"><span class="f-name">Intel</span><span class="f-file">Pastel-macOS-x64.dmg</span></a></li>
+          </ul>
+          <p class="os-note">Not signed yet. The first time, right-click Pastel and choose Open. <a href="#install-mac" data-tab="mac">Details</a></p>
+        </section>
+        <section class="os" data-os="linux" aria-labelledby="os-linux">
+          <h3 id="os-linux">Linux</h3>
+          <ul class="files">
+            <li data-pick="linux"><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/pastel-pdf_amd64.deb"><span class="f-name">Debian, Ubuntu</span><span class="f-file">pastel-pdf_amd64.deb</span></a></li>
+            <li><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/pastel-pdf.x86_64.rpm"><span class="f-name">Fedora, openSUSE</span><span class="f-file">pastel-pdf.x86_64.rpm</span></a></li>
+            <li><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/pastel-pdf-x86_64.pkg.tar.zst"><span class="f-name">Arch</span><span class="f-file">pastel-pdf-x86_64.pkg.tar.zst</span></a></li>
+            <li><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/PKGBUILD"><span class="f-name">Arch, build it yourself</span><span class="f-file">PKGBUILD</span></a></li>
+          </ul>
+          <p class="os-note">On Debian or Ubuntu, the <a href="#install-apt" data-tab="apt">apt repository</a> keeps Pastel updated.</p>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="band band-install" aria-labelledby="in-title">
+    <div class="wrap">
+      <h2 id="in-title">Install</h2>
+      <div class="seg seg-tabs" role="tablist" aria-label="Platform" hidden>
+        <button role="tab" id="t-apt" aria-controls="install-apt" aria-selected="true">Debian, Ubuntu</button>
+        <button role="tab" id="t-rpm" aria-controls="install-rpm" aria-selected="false" tabindex="-1">Fedora, openSUSE</button>
+        <button role="tab" id="t-arch" aria-controls="install-arch" aria-selected="false" tabindex="-1">Arch</button>
+        <button role="tab" id="t-win" aria-controls="install-win" aria-selected="false" tabindex="-1">Windows</button>
+        <button role="tab" id="t-mac" aria-controls="install-mac" aria-selected="false" tabindex="-1">macOS</button>
+      </div>
+
+      <div class="panel" id="install-apt" role="tabpanel" aria-labelledby="t-apt">
+        <h3>Debian and Ubuntu, from the apt repository</h3>
+        <p>The repository is signed, and Pastel updates with the rest of your system. Run these four commands:</p>
+        <ol class="steps">
+          <li><p>Make a place for the key</p><pre><code>sudo install -d -m 0755 /etc/apt/keyrings</code></pre></li>
+          <li><p>Add the signing key</p><pre><code>curl -fsSL https://zamiul-rashid.github.io/pastel-pdf/apt/pastel-archive-keyring.gpg | sudo tee /etc/apt/keyrings/pastel-archive-keyring.gpg &gt;/dev/null</code></pre></li>
+          <li><p>Add the repository</p><pre><code>echo "deb [signed-by=/etc/apt/keyrings/pastel-archive-keyring.gpg] https://zamiul-rashid.github.io/pastel-pdf/apt stable main" | sudo tee /etc/apt/sources.list.d/pastel-pdf.list</code></pre></li>
+          <li><p>Install</p><pre><code>sudo apt update &amp;&amp; sudo apt install pastel-pdf</code></pre></li>
+        </ol>
+        <p class="alt">Rather not add a repository? Download the <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/pastel-pdf_amd64.deb">.deb</a> and run <code>sudo apt install ./pastel-pdf_amd64.deb</code></p>
+      </div>
+
+      <div class="panel" id="install-rpm" role="tabpanel" aria-labelledby="t-rpm">
+        <h3>Fedora and openSUSE</h3>
+        <p>Download <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/pastel-pdf.x86_64.rpm">pastel-pdf.x86_64.rpm</a>, then from the same folder:</p>
+        <ol class="steps">
+          <li><p>Fedora</p><pre><code>sudo dnf install ./pastel-pdf.x86_64.rpm</code></pre></li>
+          <li><p>openSUSE</p><pre><code>sudo zypper install ./pastel-pdf.x86_64.rpm</code></pre></li>
+        </ol>
+      </div>
+
+      <div class="panel" id="install-arch" role="tabpanel" aria-labelledby="t-arch">
+        <h3>Arch Linux</h3>
+        <p>Download <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/pastel-pdf-x86_64.pkg.tar.zst">pastel-pdf-x86_64.pkg.tar.zst</a> and install it with pacman:</p>
+        <ol class="steps">
+          <li><p>Install the package</p><pre><code>sudo pacman -U pastel-pdf-x86_64.pkg.tar.zst</code></pre></li>
+          <li><p>Or build it yourself: put the <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/PKGBUILD">PKGBUILD</a> in an empty folder and run</p><pre><code>makepkg -si</code></pre></li>
+        </ol>
+      </div>
+
+      <div class="panel" id="install-win" role="tabpanel" aria-labelledby="t-win">
+        <h3>Windows 10 and 11</h3>
+        <ol class="steps steps-plain">
+          <li><p>Download <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-Setup-x64.exe">Pastel-Setup-x64.exe</a> and run it.</p></li>
+          <li><p>If SmartScreen says it doesn't recognize the app, choose <b>More info</b>, then <b>Run anyway</b>.</p></li>
+          <li><p>No installer wanted? Unzip <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-windows-x64.zip">Pastel-windows-x64.zip</a> anywhere and run Pastel from that folder.</p></li>
+        </ol>
+      </div>
+
+      <div class="panel" id="install-mac" role="tabpanel" aria-labelledby="t-mac">
+        <h3>macOS</h3>
+        <ol class="steps steps-plain">
+          <li><p>Download the <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-macOS-arm64.dmg">Apple Silicon</a> or <a href="https://github.com/Zamiul-rashid/pastel-pdf/releases/latest/download/Pastel-macOS-x64.dmg">Intel</a> disk image, open it, and drag Pastel to Applications.</p></li>
+          <li><p>Pastel isn't signed with an Apple developer certificate yet, so macOS blocks a normal double-click the first time. In Applications, <b>right-click Pastel and choose Open</b>, then Open again. After that it opens normally.</p></li>
+          <li><p>On macOS 15 or later, if there is no Open button, go to <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="shortcuts" class="band" aria-labelledby="sc-title">
+    <div class="wrap sc-grid">
+      <div>
+        <h2 id="sc-title">Keyboard shortcuts</h2>
+        <p class="band-lede" id="sc-note">The same list lives in Pastel's settings panel.</p>
+      </div>
+      <table class="keys">
+        <caption class="sr">Keyboard shortcuts</caption>
+        <thead class="sr"><tr><th scope="col">Keys</th><th scope="col">Action</th></tr></thead>
+        <tbody>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>O</kbd>, <kbd class="cmd">Ctrl</kbd>+<kbd>T</kbd></td><td>Open PDF</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>W</kbd></td><td>Close tab</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></td><td>Reopen closed tab</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd></td><td>Next tab (add Shift for previous)</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>F</kbd></td><td>Find; Enter and Shift+Enter step through matches</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>+</kbd>, <kbd class="cmd">Ctrl</kbd>+<kbd>−</kbd>, <kbd class="cmd">Ctrl</kbd>+<kbd>0</kbd></td><td>Zoom in, zoom out, 100%</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>]</kbd>, <kbd class="cmd">Ctrl</kbd>+<kbd>[</kbd></td><td>Rotate</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>Z</kbd>, <kbd class="cmd">Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo, redo</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>S</kbd></td><td>Save (add Shift to save as)</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>B</kbd></td><td>Show or hide the contents sidebar</td></tr>
+          <tr><td><kbd class="cmd">Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></td><td>Vertical tabs; press again for the icon rail</td></tr>
+          <tr><td><kbd>Middle-drag</kbd></td><td>Pan</td></tr>
+          <tr><td><kbd>F12</kbd></td><td>Frame-time overlay</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <p class="foot-name"><img src="icon.svg" alt="" width="28" height="28"> Pastel 0.2.0</p>
+    <ul class="foot-links">
+      <li><a href="https://github.com/Zamiul-rashid/pastel-pdf">Source on GitHub</a></li>
+      <li><a href="https://github.com/Zamiul-rashid/pastel-pdf/releases">Releases</a></li>
+      <li><a href="https://github.com/Zamiul-rashid/pastel-pdf/issues">Report a problem</a></li>
+    </ul>
+    <p class="foot-fine">MIT License, by Zamiul Rashid. Rendering by <a href="https://pdfium.googlesource.com/pdfium/">PDFium</a> (BSD-3-Clause and Apache-2.0). Set in Bricolage Grotesque (<a href="fonts/OFL.txt">OFL</a>).</p>
+  </div>
+</footer>
+<div class="sr" id="live" aria-live="polite"></div>
+</body>
+</html>

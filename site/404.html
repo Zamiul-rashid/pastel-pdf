@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Pastel</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<style>
+  /* Self-contained: GitHub Pages serves this at any missing URL, so relative asset paths can't be trusted. */
+  :root { --app:#F4F0F8; --surface:#FFFFFF; --accent:#6F5EC0; --on-accent:#FFFFFF; --text:#2B2838; --sub:#5F5A70; --border:#E2DBEC; --well:#EFEAF5; --shadow:rgb(30 20 60 / .12); }
+  @media (prefers-color-scheme: dark) {
+    :root { --app:#1C1B22; --surface:#25232D; --accent:#B9A8EC; --on-accent:#1C1B22; --text:#ECE9F5; --sub:#A9A4BC; --border:#34313F; --well:#141318; --shadow:rgb(0 0 0 / .4); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+    background: var(--app); color: var(--text); font: 400 1.0625rem/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(440px, 100%); background: var(--surface); border-radius: 16px; padding: 36px 28px; text-align: center;
+    box-shadow: 0 1px 2px var(--shadow), 0 16px 40px -20px var(--shadow); }
+  svg { width: 56px; height: 56px; }
+  h1 { margin: 18px 0 6px; font-size: 1.75rem; line-height: 1.15; letter-spacing: -.02em; font-weight: 650; }
+  p { margin: 0; color: var(--sub); }
+  .find { display: inline-block; margin: 18px 0 0; padding: 2px 8px; border-radius: 6px; background: var(--well); border: 1px solid var(--border);
+    font: .875rem/1.6 ui-monospace, Menlo, Consolas, monospace; color: var(--text); }
+  a { display: inline-block; margin-top: 24px; padding: 10px 20px; border-radius: 12px; background: var(--accent); color: var(--on-accent);
+    font-weight: 600; text-decoration: none; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  ::selection { background: var(--accent); color: var(--on-accent); }
+</style>
+</head>
+<body>
+<main>
+  <svg viewBox="0 0 256 256" aria-hidden="true">
+    <rect x="8" y="8" width="240" height="240" rx="56" fill="#8E7CD8"/>
+    <path d="M76 44h76l40 40v120a12 12 0 0 1-12 12H76a12 12 0 0 1-12-12V56a12 12 0 0 1 12-12z" fill="#FFFFFF"/>
+    <path d="M152 44v28a12 12 0 0 0 12 12h28z" fill="#EEE8FA"/>
+    <rect x="88" y="104" width="80" height="12" rx="6" fill="#B9A8EC"/>
+    <rect x="88" y="132" width="80" height="12" rx="6" fill="#B9A8EC"/>
+    <rect x="88" y="160" width="52" height="12" rx="6" fill="#6F5EC0"/>
+  </svg>
+  <h1>No matches for this page</h1>
+  <p>Even fuzzy search couldn't find it. The link may be old, or the address mistyped.</p>
+  <p class="find" id="path">0 of 0</p>
+  <br>
+  <a id="home" href="./">Back to Pastel</a>
+</main>
+<script>
+  // Point "home" at the site root whether it is served at /pastel-pdf/ or at /.
+  var p = location.pathname, i = p.indexOf("/pastel-pdf/");
+  document.getElementById("home").href = i >= 0 ? p.slice(0, i + 12) : "/";
+  document.getElementById("path").textContent = decodeURIComponent(p).slice(0, 60) + "  ·  0 of 0";
+</script>
+</body>
+</html>
