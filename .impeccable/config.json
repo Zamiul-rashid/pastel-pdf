@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "mock/logo-concepts.html"
+        ],
+        "createdAt": "2026-11-29T14:41:48.372Z",
+        "reason": "Claude: #F7F4EF is Pastel's own page-well token from the app palette; throwaway logo mock mirrors the app"
+      }
+    ]
+  }
+}

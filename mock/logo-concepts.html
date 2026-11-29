@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pastel logo concepts</title>
+<style>
+  @font-face { font-family: "Bricolage"; src: url("../site/fonts/bricolage-grotesque-latin.woff2") format("woff2"); font-weight: 200 800; }
+  :root { --bg: #F7F4EF; --card: #FFFFFF; --ink: #2B2838; --muted: #6B6680; --line: #E8E2F2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; padding: 40px 16px 64px; }
+  h1 { font: 700 40px/1.1 "Bricolage", system-ui; margin: 0 auto 6px; max-width: 1180px; }
+  .lead { max-width: 1180px; margin: 0 auto 32px; color: var(--muted); }
+  .grid { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(540px, 1fr)); gap: 24px; }
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 24px; }
+  .card h2 { font: 700 22px/1.2 "Bricolage", system-ui; margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; }
+  .card h2 span { font: 600 13px system-ui; color: #8E7CD8; letter-spacing: .06em; }
+  .card p { margin: 0 0 18px; color: var(--muted); }
+  .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .tile { border-radius: 16px; padding: 18px; display: flex; gap: 18px; align-items: flex-end; flex: 1; min-width: 230px; }
+  .tile.light { background: #EFEAE2; }
+  .tile.dark { background: #1E1D24; }
+  .lockups { margin-top: 16px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .lockup { flex: 1; min-width: 230px; border-radius: 16px; padding: 18px 20px; display: flex; align-items: center; gap: 12px;
+            font: 700 34px/1 "Bricolage", system-ui; letter-spacing: -.02em; }
+  .lockup.light { background: #F7F4EF; color: #2B2838; }
+  .lockup.dark { background: #1E1D24; color: #F3EFFA; }
+  svg.m { display: block; }
+  .note { max-width: 1180px; margin: 28px auto 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gLav" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A592EA"/><stop offset="1" stop-color="#7C69CC"/></linearGradient>
+    <linearGradient id="gDawn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#B9A8EC"/><stop offset=".55" stop-color="#E9B8D6"/><stop offset="1" stop-color="#FFD6BA"/></linearGradient>
+    <linearGradient id="gMint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#CFEFE0"/><stop offset="1" stop-color="#A9DCC4"/></linearGradient>
+    <linearGradient id="gInk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3A3550"/><stop offset="1" stop-color="#25222F"/></linearGradient>
+
+    <!-- A · Fanned tabs: three pastel pages fanned like open tabs -->
+    <symbol id="A" viewBox="0 0 256 256">
+      <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#gLav)"/>
+      <rect x="72" y="58" width="112" height="146" rx="16" fill="#FFD6BA" transform="rotate(-12 128 214)"/>
+      <rect x="72" y="58" width="112" height="146" rx="16" fill="#BFE6D3" transform="rotate(-4 128 214)"/>
+      <g transform="rotate(6 128 214)">
+        <rect x="72" y="58" width="112" height="146" rx="16" fill="#FFFFFF"/>
+        <rect x="92" y="90" width="60" height="11" rx="5.5" fill="#B9A8EC"/>
+        <rect x="92" y="114" width="72" height="11" rx="5.5" fill="#E2DBF6"/>
+        <rect x="92" y="138" width="52" height="11" rx="5.5" fill="#E2DBF6"/>
+        <rect x="88" y="158" width="68" height="19" rx="9.5" fill="#FFF1B0"/>
+        <rect x="92" y="162" width="58" height="11" rx="5.5" fill="#E2DBF6"/>
+      </g>
+    </symbol>
+
+    <!-- B · Page P: a monogram whose bowl is a folded page corner -->
+    <symbol id="B" viewBox="0 0 256 256">
+      <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#gDawn)"/>
+      <path d="M84 60h62a46 46 0 0 1 0 92h-26v40a14 14 0 0 1-14 14h-8a14 14 0 0 1-14-14V60z" fill="#FFFFFF"/>
+      <path d="M120 96h24a10 10 0 0 1 0 20h-24z" fill="#B9A8EC"/>
+      <path d="M84 60h36l-36 36z" fill="#EEE8FA"/>
+    </symbol>
+
+    <!-- C · Highlight swipe: a page crossed by one soft marker stroke -->
+    <symbol id="C" viewBox="0 0 256 256">
+      <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#gInk)"/>
+      <path d="M78 40h70l42 42v124a12 12 0 0 1-12 12H78a12 12 0 0 1-12-12V52a12 12 0 0 1 12-12z" fill="#FBF8F3"/>
+      <path d="M148 40v30a12 12 0 0 0 12 12h30z" fill="#E6DFF4"/>
+      <rect x="86" y="102" width="70" height="10" rx="5" fill="#CFC6E6"/>
+      <rect x="86" y="160" width="84" height="10" rx="5" fill="#CFC6E6"/>
+      <rect x="86" y="182" width="56" height="10" rx="5" fill="#CFC6E6"/>
+      <path d="M40 152 L216 118" stroke="#FFE38A" stroke-width="30" stroke-linecap="round" opacity=".95"/>
+      <path d="M40 152 L216 118" stroke="#FFD6BA" stroke-width="10" stroke-linecap="round" opacity=".55"/>
+    </symbol>
+
+    <!-- D · Tabbed page: a browser-tab silhouette grown into a page -->
+    <symbol id="D" viewBox="0 0 256 256">
+      <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#gMint)"/>
+      <path d="M144 80l2-14q2-12 14-12h26q12 0 14 12l2 14z" fill="#FFFFFF" opacity=".55"/>
+      <rect x="52" y="78" width="152" height="130" rx="14" fill="#FFFFFF"/>
+      <path d="M52 90V62q0-16 16-16h52q16 0 18 16l2 28z" fill="#FFFFFF"/>
+      <rect x="68" y="60" width="44" height="10" rx="5" fill="#8E7CD8"/>
+      <rect x="72" y="110" width="112" height="11" rx="5.5" fill="#D9F0E4"/>
+      <rect x="72" y="134" width="92" height="11" rx="5.5" fill="#D9F0E4"/>
+      <rect x="68" y="154" width="70" height="19" rx="9.5" fill="#FFD6BA"/>
+      <rect x="72" y="182" width="100" height="11" rx="5.5" fill="#D9F0E4"/>
+    </symbol>
+  </defs>
+</svg>
+
+<h1>Pastel logo concepts</h1>
+<p class="lead">Four directions in the app's palette. Each is shown as an app icon on light and dark backgrounds at 128, 64, 32 and 16 px, then as a wordmark. Pick one, or mix them (say, the shape of A with the colours of C).</p>
+
+<div class="grid" id="grid"></div>
+<p class="note">Your current icon is a lavender square with a white page. After you choose, I regenerate the .png, .ico and .icns, the Linux icons, the Windows installer icon and the site favicon from one SVG.</p>
+
+<script>
+const concepts = [
+  ["A", "Fanned tabs", "Three pastel pages fanned like open tabs, with a butter highlight on the front page. Says tabs and PDF at once, and still reads at 16 px."],
+  ["B", "Page P", "A bold P whose top corner folds like a page. The most ownable as a brand mark. On the sunrise gradient it stands out on any dock."],
+  ["C", "Highlight swipe", "A cream page on dark ink, crossed by one butter marker stroke. Calm and premium, and the most distinct from other PDF readers."],
+  ["D", "Tabbed page", "A page with an open tab and a second tab behind it, on mint. The most literal take on browser-style tabs, and friendly."],
+];
+const svg = (id, s) => `<svg class="m" width="${s}" height="${s}" viewBox="0 0 256 256" role="img" aria-label="Concept ${id}"><use href="#${id}"/></svg>`;
+document.getElementById("grid").innerHTML = concepts.map(([id, name, why]) => `
+  <section class="card">
+    <h2>${name} <span>CONCEPT ${id}</span></h2>
+    <p>${why}</p>
+    <div class="row">
+      <div class="tile light">${[128, 64, 32, 16].map(s => svg(id, s)).join("")}</div>
+      <div class="tile dark">${[128, 64, 32, 16].map(s => svg(id, s)).join("")}</div>
+    </div>
+    <div class="lockups">
+      <div class="lockup light">${svg(id, 44)}Pastel</div>
+      <div class="lockup dark">${svg(id, 44)}Pastel</div>
+    </div>
+  </section>`).join("");
+</script>
+</body>
+</html>
