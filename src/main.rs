@@ -154,6 +154,8 @@ fn main() -> eframe::Result {
             .with_icon(icon())
             .with_decorations(cfg!(target_os = "macos")), // window controls live in the tab strip
         persist_window: true,
+        // Keep settings where <= 0.1.x saved them (app id "pastel"), so upgrades keep the session.
+        persistence_path: eframe::storage_dir("pastel").map(|d| d.join("app.ron")),
         ..Default::default()
     };
     // Integrated (low-power) GPU unless the user opted in: less power, ~20% less memory,
