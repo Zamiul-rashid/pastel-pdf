@@ -7,7 +7,7 @@ mod theme;
 mod view;
 
 use crossbeam_channel::{Receiver, unbounded};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 
 /// Messages from later launches to the running instance.
@@ -23,6 +23,21 @@ pub enum Ipc {
 pub static UNSAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Unix: Linux abstract sockets and macOS /tmp sockets have no access control, so only talk to
+/// our own user. (Windows: the pipe's default DACL already denies other users write access.)
+fn same_user(s: &interprocess::local_socket::Stream) -> bool {
+    #[cfg(unix)]
+    {
+        use interprocess::local_socket::traits::StreamCommon as _;
+        s.peer_creds().ok().and_then(|c| c.euid()) == Some(unsafe { libc::geteuid() })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = s;
+        true
+    }
+}
+
 /// Single instance. Protocol (one connection): "V <version>\n", one path per line, blank line;
 /// the running instance answers "OK" (it opened the paths) or "BYE" (it is older and exits;
 /// the new launch takes over and restores the session). Returns None when we should exit.
@@ -36,6 +51,10 @@ fn single_instance(paths: &[PathBuf]) -> Option<Receiver<Ipc>> {
         return Some(rx);
     };
     if let Ok(mut conn) = Stream::connect(name.clone()) {
+        // Someone else's socket, or a path the line protocol can't carry: run on our own.
+        if !same_user(&conn) || paths.iter().any(|p| p.to_str().is_none_or(|s| s.contains('\n'))) {
+            return Some(rx);
+        }
         let mut msg = format!("V {VERSION}\n");
         msg.extend(paths.iter().map(|p| format!("{}\n", p.display())));
         msg.push('\n');
@@ -66,23 +85,35 @@ fn single_instance(paths: &[PathBuf]) -> Option<Receiver<Ipc>> {
         std::thread::spawn(move || {
             let mut quitting = false;
             for conn in listener.incoming().filter_map(Result::ok) {
-                let mut reader = BufReader::new(conn);
-                let (mut version, mut opened) = (None, vec![]);
+                if !same_user(&conn) {
+                    continue;
+                }
+                // A client that stalls or floods must not block or grow this loop.
+                let _ = conn.set_recv_timeout(Some(Duration::from_millis(500)));
+                let mut reader = BufReader::new(conn).take(64 * 1024);
+                let (mut version, mut opened, mut done) = (None, vec![], false);
                 let mut line = String::new();
-                while reader.read_line(&mut line).is_ok_and(|n| n > 0) && !line.trim().is_empty() {
-                    match line.trim().strip_prefix("V ") {
+                while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
+                    if line == "\n" {
+                        done = true;
+                        break;
+                    }
+                    let l = line.strip_suffix('\n').unwrap_or(&line); // no trim: names may end in spaces
+                    match l.strip_prefix("V ").filter(|_| version.is_none() && opened.is_empty()) {
                         Some(v) => version = Some(v.to_string()),
-                        None => opened.push(PathBuf::from(line.trim())),
+                        None => opened.push(PathBuf::from(l)),
                     }
                     line.clear();
                 }
-                if quitting {
+                if quitting || !done {
                     continue;
                 }
-                let other = version.filter(|v| v != VERSION);
+                let other = version.filter(|v| {
+                    v != VERSION && v.len() <= 32 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+                });
                 let unsaved = UNSAVED.load(std::sync::atomic::Ordering::Relaxed);
                 let bye = other.is_some() && !unsaved;
-                let _ = reader.get_mut().write_all(if bye { b"BYE\n" } else { b"OK\n" });
+                let _ = reader.get_mut().get_mut().write_all(if bye { b"BYE\n" } else { b"OK\n" });
                 if bye {
                     quitting = true;
                     let _ = tx.send(Ipc::Quit);
