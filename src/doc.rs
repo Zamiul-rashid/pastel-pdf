@@ -494,7 +494,18 @@ impl Worker {
             }
             Err(e) => self.send(Res::OpenFailed {
                 id,
-                err: format!("Couldn't open this PDF: {e}"),
+                err: match e {
+                    PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FormatError) => {
+                        "This file isn't a PDF, or it is damaged.".into()
+                    }
+                    PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FileError) => {
+                        "This file couldn't be read.".into()
+                    }
+                    PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::SecurityError) => {
+                        "This PDF uses an encryption Pastel can't open.".into()
+                    }
+                    e => format!("Couldn't open this PDF ({e})."),
+                },
                 password: false,
             }),
         }
