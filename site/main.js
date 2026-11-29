@@ -179,7 +179,7 @@
     });
   }, { rootMargin: "-45% 0px -54% 0px" });
   ["features", "download", "install", "shortcuts"].forEach((id) => spy.observe(document.getElementById(id)));
-  spy.observe(document.querySelector(".hero"));
+  document.querySelectorAll(".hero, .stage").forEach((el) => spy.observe(el));
 
   // ---- copy buttons on every command
   const live = document.getElementById("live");
