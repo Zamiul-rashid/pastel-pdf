@@ -1,0 +1,124 @@
+name: Release
+# Tag vX.Y.Z (matching Cargo.toml) to build every package and publish them to the GitHub Release.
+# workflow_dispatch on a branch only builds and smoke-tests (artifacts are kept on the run).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04 # oldest glibc we support (2.35); the .deb declares it
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev dpkg-dev
+      - run: ./build/fetch-pdfium.sh
+      # .deb, .rpm (fedora container), .pkg.tar.zst (archlinux container), then install + `--version`
+      # in clean ubuntu:22.04/24.04, fedora and archlinux containers (fails unless "PDFium: ok").
+      - run: ./build/package-linux.sh --test
+      - run: cp packaging/arch/source/PKGBUILD dist/PKGBUILD
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux
+          path: |
+            dist/pastel-pdf_amd64.deb
+            dist/pastel-pdf.x86_64.rpm
+            dist/pastel-pdf-x86_64.pkg.tar.zst
+            dist/PKGBUILD
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: ./build/fetch-pdfium.ps1
+        shell: pwsh
+      - run: cargo build --release
+      - run: echo "VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - name: Portable zip (smoke-tested with the dev PDFium hidden)
+        run: |
+          mkdir -p dist/Pastel
+          cp target/release/pastel.exe pdfium/bin/pdfium.dll dist/Pastel/
+          cp LICENSE dist/Pastel/LICENSE.txt
+          cp pdfium/LICENSE dist/Pastel/PDFium-LICENSE.txt
+          cp -r pdfium/licenses dist/Pastel/PDFium-licenses
+          mv pdfium pdfium.dev
+          out=$(dist/Pastel/pastel.exe --version) || true
+          mv pdfium.dev pdfium
+          echo "$out"
+          [[ $out == *"PDFium: ok"* ]]
+          (cd dist && 7z a -tzip Pastel-windows-x64.zip Pastel > /dev/null)
+          rm -rf dist/Pastel
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = (Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          & $iscc "/DAppVersion=$env:VER" packaging\windows\pastel.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Start-Process dist\Pastel-Setup-x64.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/TASKS=pdfassoc" -Wait
+      - name: Smoke-test the installed app
+        run: |
+          mv pdfium pdfium.dev
+          out=$("/c/Program Files/Pastel/pastel.exe" --version) || true
+          mv pdfium.dev pdfium
+          echo "$out"
+          [[ $out == *"PDFium: ok"* ]]
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows
+          path: |
+            dist/Pastel-Setup-x64.exe
+            dist/Pastel-windows-x64.zip
+          if-no-files-found: error
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14 # Apple silicon -> Pastel-macOS-arm64.dmg
+          - runner: macos-15-intel # Intel -> Pastel-macOS-x64.dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Builds Pastel.app, ad-hoc signs it, runs the bundled binary's --version, makes the .dmg.
+      - run: ./build/package-macos.sh
+      - uses: actions/upload-artifact@v5
+        with:
+          name: macos-${{ matrix.runner }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [linux, windows, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
