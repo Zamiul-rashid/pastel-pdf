@@ -30,6 +30,8 @@ fn single_instance(paths: &[PathBuf]) -> Option<Receiver<Ipc>> {
     use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream, ToNsName, prelude::*};
     use std::time::Duration;
     let (tx, rx) = unbounded();
+    #[cfg(target_os = "macos")]
+    macos::accept_finder_opens(tx.clone());
     let Ok(name) = "pastel-pdf-reader.sock".to_ns_name::<GenericNamespaced>() else {
         return Some(rx);
     };
@@ -102,6 +104,49 @@ fn single_instance(paths: &[PathBuf]) -> Option<Receiver<Ipc>> {
 }
 
 static CTX: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
+
+/// Finder (double-click, Open With, `open -a`) hands files over as `application:openURLs:` on the
+/// app delegate, not as argv. winit's delegate lacks that method, so macOS would show
+/// "Pastel cannot open files in the PDF Document format".
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::{CTX, Ipc};
+    use objc2::runtime::{AnyClass, AnyObject, Sel};
+    use objc2::{ClassType, ffi, sel};
+    use objc2_foundation::{NSArray, NSObject, NSURL};
+    use std::sync::OnceLock;
+
+    static TX: OnceLock<crossbeam_channel::Sender<Ipc>> = OnceLock::new();
+
+    unsafe extern "C" fn open_urls(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject, urls: *mut NSArray<NSURL>) {
+        let (Some(urls), Some(tx)) = (unsafe { urls.as_ref() }, TX.get()) else { return };
+        for url in urls.iter() {
+            if let Some(path) = unsafe { url.path() } {
+                let _ = tx.send(Ipc::Open(path.to_string().into()));
+            }
+        }
+        if let Some(ctx) = CTX.get() {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+
+    /// Must run before the event loop starts: files from a Finder launch arrive during startup.
+    // ponytail: the method goes on NSObject, which winit's delegate class inherits from, because
+    // that class is only created inside eframe::run_native. AppKit only asks the app delegate.
+    pub fn accept_finder_opens(tx: crossbeam_channel::Sender<Ipc>) {
+        let _ = TX.set(tx);
+        let imp: unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject, *mut NSArray<NSURL>) = open_urls;
+        let cls: &AnyClass = NSObject::class();
+        unsafe {
+            ffi::class_addMethod(
+                cls as *const AnyClass as *mut ffi::objc_class,
+                sel!(application:openURLs:).as_ptr(),
+                Some(std::mem::transmute::<_, unsafe extern "C" fn()>(imp)),
+                c"v@:@@".as_ptr(),
+            );
+        }
+    }
+}
 
 /// Window icon (child windows inherit it from the root window).
 fn icon() -> egui::IconData {
