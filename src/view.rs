@@ -608,7 +608,8 @@ impl Tab {
     }
 
     fn fit_zoom(&self, c: Rect, fit: Fit) -> f32 {
-        let w = (c.width() - 2.0 * MARGIN).max(50.0) / (self.content.x - 2.0 * MARGIN).max(1.0);
+        // Margins scale with zoom, so fit the whole content width (incl. margins): no sideways overflow.
+        let w = c.width().max(50.0) / self.content.x.max(1.0);
         match fit {
             Fit::Width => w,
             Fit::Page => {
@@ -946,6 +947,7 @@ impl Tab {
         let painter = ui.painter_at(c);
         let complete = self.draw_pages(ui, &painter, c, tx, now, pal, prefs.cache_bytes);
         self.draw_marks(&painter, c, pal);
+        animating |= self.scrollbars(ui, c, pal);
         self.overlays.retain(|o| {
             !(self
                 .ver
@@ -972,6 +974,109 @@ impl Tab {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(130));
         }
+    }
+
+    /// Edge-style overlay scrollbars: slim thumbs that widen on hover. Drag a thumb to scroll
+    /// (with a page bubble), click the track to move a screen. Returns true while dragging.
+    fn scrollbars(&mut self, ui: &mut Ui, c: Rect, pal: &Pal) -> bool {
+        let mut dragging = false;
+        let (view_w, view_h) = (c.width() / self.zoom, c.height() / self.zoom);
+        let max_y = (self.content.y - view_h).max(0.0);
+        let half_x = (self.content.x / 2.0 - view_w / 2.0).max(0.0);
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let painter = ui.painter_at(c);
+        let wide = half_x > 0.5;
+
+        // (axis, scroll range, fraction, viewport/content ratio)
+        let bar = |vertical: bool, ui: &mut Ui| -> Option<f32> {
+            let (range, frac, ratio) = if vertical {
+                (max_y, self.scroll.y / max_y, view_h / self.content.y)
+            } else {
+                (2.0 * half_x, (self.scroll.x + half_x) / (2.0 * half_x), view_w / self.content.x)
+            };
+            if range <= 0.5 {
+                return None;
+            }
+            let id = ui.scope_id().with(("scrollbar", self.id, vertical));
+            let zone = if vertical {
+                Rect::from_min_max(pos2(c.right() - 16.0, c.top()), pos2(c.right(), c.bottom() - if wide { 16.0 } else { 0.0 }))
+            } else {
+                Rect::from_min_max(pos2(c.left(), c.bottom() - 16.0), pos2(c.right() - 16.0, c.bottom()))
+            };
+            let resp = ui.interact(zone, id, Sense::click_and_drag());
+            let t = ui.ctx().animate_bool_with_time(id.with("hover"), resp.hovered() || resp.dragged(), 0.12);
+            let w = 6.0 + 4.0 * t;
+            let track = if vertical {
+                Rect::from_min_max(pos2(zone.right() - w - 3.0, zone.top() + 3.0), pos2(zone.right() - 3.0, zone.bottom() - 3.0))
+            } else {
+                Rect::from_min_max(pos2(zone.left() + 3.0, zone.bottom() - w - 3.0), pos2(zone.right() - 3.0, zone.bottom() - 3.0))
+            };
+            let len = if vertical { track.height() } else { track.width() };
+            let thumb_len = (len * ratio).clamp(28.0, len);
+            let travel = (len - thumb_len).max(1.0);
+            let start = travel * frac.clamp(0.0, 1.0);
+            let thumb = if vertical {
+                Rect::from_min_size(pos2(track.left(), track.top() + start), vec2(w, thumb_len))
+            } else {
+                Rect::from_min_size(pos2(track.left() + start, track.top()), vec2(thumb_len, w))
+            };
+            if t > 0.01 {
+                painter.rect_filled(track, w / 2.0, pal.sub.gamma_multiply(0.12 * t));
+            }
+            let alpha = if resp.dragged() { 0.75 } else { 0.4 + 0.25 * t };
+            painter.rect_filled(thumb, w / 2.0, pal.sub.gamma_multiply(alpha));
+
+            let along = |p: Pos2| if vertical { p.y } else { p.x };
+            let track_start = if vertical { track.top() } else { track.left() };
+            let thumb_start = if vertical { thumb.top() } else { thumb.left() };
+            let grab_id = id.with("grab");
+            if resp.drag_started() {
+                if let Some(p) = pointer {
+                    let on_thumb = thumb.expand(4.0).contains(p);
+                    let grab = if on_thumb { along(p) - thumb_start } else { thumb_len / 2.0 };
+                    ui.data_mut(|d| d.insert_temp(grab_id, grab));
+                }
+            }
+            let mut new_frac = None;
+            if resp.dragged() {
+                if let Some(p) = pointer {
+                    let grab = ui.data(|d| d.get_temp::<f32>(grab_id)).unwrap_or(thumb_len / 2.0);
+                    new_frac = Some(((along(p) - grab - track_start) / travel).clamp(0.0, 1.0));
+                }
+            } else if resp.clicked() {
+                if let Some(p) = pointer {
+                    // Click on the track: move one screen toward the click.
+                    let dir = if along(p) < thumb_start { -1.0 } else { 1.0 };
+                    let page = if vertical { view_h } else { view_w } * 0.9 / range;
+                    new_frac = Some((frac + dir * page).clamp(0.0, 1.0));
+                }
+            }
+            if vertical && resp.dragged() {
+                // Page bubble beside the thumb, like Edge.
+                let label = format!("{} / {}", self.current_page + 1, self.pages.len());
+                let pos = pos2(thumb.left() - 10.0, thumb.center().y);
+                let galley = painter.layout_no_wrap(label, FontId::proportional(12.5), pal.text);
+                let bubble = Rect::from_min_size(pos - vec2(galley.size().x + 20.0, galley.size().y / 2.0 + 6.0), galley.size() + vec2(20.0, 12.0));
+                painter.rect_filled(bubble.translate(vec2(0.0, 2.0)), 8, pal.shadow);
+                painter.rect_filled(bubble, 8, pal.surface);
+                painter.galley(bubble.min + vec2(10.0, 6.0), galley, pal.text);
+            }
+            new_frac
+        };
+
+        let (v, h) = (bar(true, ui), bar(false, ui));
+        if let Some(f) = v {
+            self.scroll.y = f * max_y;
+            self.target = None;
+            self.momentum = Vec2::ZERO;
+            dragging = true;
+        }
+        if let Some(f) = h {
+            self.scroll.x = f * 2.0 * half_x - half_x;
+            self.target = None;
+            dragging = true;
+        }
+        dragging
     }
 
     fn wanted_q(&self, ctx: &Context) -> i32 {
