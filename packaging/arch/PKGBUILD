@@ -1,0 +1,23 @@
+# Binary package for the GitHub release: repackages the tree staged by build/deb.sh.
+# Built by build/package-linux.sh (PASTEL_ROOT = that tree). Users building from source: see source/PKGBUILD.
+pkgname=pastel-pdf
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Minimal, fast PDF reader with tear-off tabs, built on PDFium"
+arch=('x86_64')
+url="https://zamiul-rashid.github.io/pastel-pdf/"
+license=('MIT' 'BSD-3-Clause')
+depends=('glibc' 'gcc-libs' 'libxkbcommon' 'hicolor-icon-theme')
+optdepends=('vulkan-icd-loader: Vulkan rendering'
+            'libglvnd: OpenGL/EGL rendering fallback'
+            'wayland: Wayland session'
+            'libx11: X11 session'
+            'xdg-desktop-portal: native file dialogs')
+options=('!strip' '!debug')
+
+package() {
+  cp -a "${PASTEL_ROOT:?set PASTEL_ROOT to the staged tree}/usr" "$pkgdir/"
+  install -d "$pkgdir/usr/share/licenses"
+  mv "$pkgdir/usr/share/doc/$pkgname" "$pkgdir/usr/share/licenses/$pkgname"
+  rmdir "$pkgdir/usr/share/doc"
+}

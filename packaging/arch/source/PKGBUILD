@@ -1,0 +1,54 @@
+# Build Pastel from source on Arch:  makepkg -si
+# (Attached to each GitHub release as "PKGBUILD"; bump pkgver to build a newer tag.)
+pkgname=pastel-pdf
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Minimal, fast PDF reader with tear-off tabs, built on PDFium"
+arch=('x86_64')
+url="https://zamiul-rashid.github.io/pastel-pdf/"
+license=('MIT' 'BSD-3-Clause')
+depends=('glibc' 'gcc-libs' 'libxkbcommon' 'hicolor-icon-theme')
+makedepends=('cargo')
+optdepends=('vulkan-icd-loader: Vulkan rendering'
+            'libglvnd: OpenGL/EGL rendering fallback'
+            'wayland: Wayland session'
+            'libx11: X11 session'
+            'xdg-desktop-portal: native file dialogs')
+options=('!debug')
+_pdfium=8125 # must match pdfium-render's pdfium_<version> feature in Cargo.toml
+source=("$pkgname-$pkgver.tar.gz::https://github.com/Zamiul-rashid/pastel-pdf/archive/refs/tags/v$pkgver.tar.gz"
+        "pdfium-linux-x64-$_pdfium.tgz::https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F$_pdfium/pdfium-linux-x64.tgz")
+noextract=("pdfium-linux-x64-$_pdfium.tgz")
+sha256sums=('SKIP'
+            'e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  mkdir -p pdfium
+  tar -xzf "$srcdir/pdfium-linux-x64-$_pdfium.tgz" -C pdfium
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  ./target/release/pastel --version | grep -q 'PDFium: ok'
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/pastel "$pkgdir/usr/bin/pastel-pdf"
+  install -Dm644 pdfium/lib/libpdfium.so "$pkgdir/usr/lib/pastel-pdf/libpdfium.so"
+  sed 's/^Exec=pastel /Exec=pastel-pdf /' packaging/pastel.desktop |
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/pastel-pdf.desktop"
+  install -Dm644 assets/icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/pastel-pdf.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 pdfium/LICENSE "$pkgdir/usr/share/licenses/$pkgname/PDFium-LICENSE"
+  cp -r pdfium/licenses "$pkgdir/usr/share/licenses/$pkgname/PDFium-licenses"
+}
