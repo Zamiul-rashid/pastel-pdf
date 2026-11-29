@@ -138,6 +138,8 @@ pub struct Tab {
     pub find: Find,
     pub tool: Tool,
     pub hl_color: usize,
+    /// Highlighter snaps to text (default); off = a freehand marker that also works on scans.
+    pub hl_text_only: bool,
     pub ink_color: usize,
     pub ink_width: f32,
     /// A one-finger touch drag in Select mode scrolls instead of selecting text.
@@ -219,6 +221,7 @@ impl Tab {
             },
             tool: Tool::Select,
             hl_color: 0,
+            hl_text_only: true,
             ink_color: 0,
             ink_width: 2.0,
             touch_pan: false,
@@ -862,6 +865,16 @@ impl Tab {
     }
 
     /// Texture memory held by this tab (page tiles + thumbnails).
+    /// Color and width (PDF points) of a freehand stroke: the pen, or the highlighter as a marker.
+    fn stroke_style(&self) -> (Color32, f32) {
+        if self.tool == Tool::Highlight {
+            let c = theme::HL[self.hl_color].1;
+            (Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 110), 14.0)
+        } else {
+            (theme::INK[self.ink_color].1, self.ink_width)
+        }
+    }
+
     /// Work that would be lost if we quit now: unsaved edits, a note being typed, or an
     /// annotation the PDFium thread hasn't applied yet.
     pub fn has_unsaved(&self) -> bool {
@@ -1362,7 +1375,9 @@ impl Tab {
             })
         });
 
-        match self.tool {
+        // The highlighter as a freehand marker behaves like the pen (stroke_style picks its look).
+        let mode = if self.tool == Tool::Highlight && !self.hl_text_only { Tool::Pen } else { self.tool };
+        match mode {
             Tool::Select | Tool::Highlight => {
                 if let Some((i, _, d)) = under {
                     if link.is_some() && self.tool == Tool::Select {
@@ -1508,11 +1523,8 @@ impl Tab {
                 }
                 if resp.drag_stopped_by(PointerButton::Primary) && !self.stroke.is_empty() {
                     let pts = std::mem::take(&mut self.stroke);
-                    let (page, color, width) = (
-                        self.stroke_page,
-                        theme::INK[self.ink_color].1,
-                        self.ink_width,
-                    );
+                    let page = self.stroke_page;
+                    let (color, width) = self.stroke_style();
                     self.overlays.push(Overlay {
                         page,
                         pts: pts.clone(),
@@ -1770,10 +1782,8 @@ impl Tab {
                     .iter()
                     .map(|p| self.map_disp(i, *p, sr))
                     .collect();
-                painter.line(
-                    pts,
-                    Stroke::new(self.ink_width * k, theme::INK[self.ink_color].1),
-                );
+                let (color, width) = self.stroke_style();
+                painter.line(pts, Stroke::new(width * k, color));
             }
         }
     }

@@ -702,7 +702,11 @@ fn apply_annot(doc: &Doc, page_idx: u32, op: &AnnotOp) -> Result<Option<usize>, 
                     &doc.pdf,
                     PdfPoints::new(x),
                     PdfPoints::new(y),
-                    Some(pdf_color(*color, 255)),
+                    Some({
+                        // Color32 is premultiplied; PDF wants straight alpha (the marker is translucent).
+                        let [r, g, b, a] = color.to_srgba_unmultiplied();
+                        PdfColor::new(r, g, b, a)
+                    }),
                     Some(PdfPoints::new(*width)),
                     None,
                 )?;
@@ -808,6 +812,28 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The highlighter's freehand marker is translucent ink: text must show through it.
+    #[test]
+    fn marker_ink_is_translucent() {
+        let Ok(p) = bind_pdfium() else {
+            return eprintln!("skipped: PDFium not available");
+        };
+        let pdfium: &'static Pdfium = Box::leak(Box::new(p));
+        let mut pdf = pdfium.create_new_pdf().unwrap();
+        pdf.pages_mut().create_page_at_end(PdfPagePaperSize::a4()).unwrap();
+        let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
+        let doc = Doc { pdf, pages };
+        let butter = crate::theme::HL[0].1; // #FFE98A: opaque blue channel 138
+        let marker = Color32::from_rgba_unmultiplied(butter.r(), butter.g(), butter.b(), 110);
+        let op = AnnotOp::Ink { strokes: vec![vec![pos2(100.0, 200.0), pos2(240.0, 200.0)]], color: marker, width: 14.0 };
+        apply_annot(&doc, 0, &op).unwrap();
+        let page = doc.pdf.pages().get(0).unwrap();
+        let key = TileKey { page: 0, q: 2, rot: 0, tx: 0, ty: 0, ver: 1 };
+        let img = render_tile(&page, &doc.pages[0], &key).unwrap(); // 2 px/pt
+        let c = img.pixels[400 * img.width() + 340]; // display (170, 200), the stroke's middle
+        assert!(c.b() > 175 && c.b() < 235 && c.r() > 240, "marker should be a light tint over white, got {c:?}");
+    }
 
     #[cfg(unix)]
     #[test]

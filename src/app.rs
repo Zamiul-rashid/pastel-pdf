@@ -1719,6 +1719,7 @@ fn swatch_menu(
     colors: &[(&str, Color32)],
     selected: &mut usize,
     width: Option<&mut f32>,
+    text_only: Option<&mut bool>,
     pal: &Pal,
 ) {
     egui::Popup::menu(resp).show(|ui| {
@@ -1737,6 +1738,10 @@ fn swatch_menu(
         });
         if let Some(w) = width {
             ui.add(egui::Slider::new(w, 0.5..=8.0).text("Thickness"));
+        }
+        if let Some(t) = text_only {
+            ui.checkbox(t, "Text only")
+                .on_hover_text("On: highlights snap to text. Off: a freehand marker, for scans and images.");
         }
     });
     let _ = ui;
@@ -1964,6 +1969,7 @@ fn toolbar(
                 &theme::INK,
                 &mut tab.ink_color,
                 Some(&mut tab.ink_width),
+                None,
                 pal,
             );
             let chev =
@@ -1976,7 +1982,7 @@ fn toolbar(
                 ],
                 Stroke::new(3.0, theme::HL[tab.hl_color].1),
             );
-            swatch_menu(ui, &chev, &theme::HL, &mut tab.hl_color, None, pal);
+            swatch_menu(ui, &chev, &theme::HL, &mut tab.hl_color, None, Some(&mut tab.hl_text_only), pal);
         });
     });
 }
