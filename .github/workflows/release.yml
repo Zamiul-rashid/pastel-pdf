@@ -90,7 +90,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14 # Apple silicon -> Pastel-macOS-arm64.dmg
+          - runner: macos-latest # Apple silicon -> Pastel-macOS-arm64.dmg (macos-14 images are retired)
           - runner: macos-15-intel # Intel -> Pastel-macOS-x64.dmg
     runs-on: ${{ matrix.runner }}
     steps:
