@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to test (empty = latest)"
+        description: "Release tag to test (empty = latest, \"source\" = build this commit)"
         required: false
         default: ""
   workflow_run:
@@ -32,10 +32,18 @@ jobs:
       TAG: ${{ inputs.tag }}
       DMG: ${{ matrix.dmg }}
     steps:
-      - name: Install Pastel.app from the release .dmg
+      - uses: actions/checkout@v5
+        if: inputs.tag == 'source'
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.tag == 'source'
+      - name: Build the .dmg from this commit
+        if: inputs.tag == 'source'
+        run: ./build/package-macos.sh && cp "dist/$DMG" .
+
+      - name: Install Pastel.app from the .dmg
         run: |
           set -euo pipefail
-          gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern "$DMG"
+          [ "$TAG" = source ] || gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern "$DMG"
           mnt=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
           cp -R "$mnt/Pastel.app" /Applications/
           hdiutil detach "$mnt"
@@ -73,10 +81,19 @@ jobs:
           kill -0 "$(cat pid)" || { echo "::error::Pastel exited"; exit 1; }
           echo "Pastel processes:"; pgrep -lx pastel || true
 
+      - name: Quit, then cold-launch the Finder way, screenshot
+        run: |
+          set -euo pipefail
+          kill "$(cat pid)"; sleep 3
+          open -a /Applications/Pastel.app "$PWD/notes.pdf"
+          sleep 15
+          screencapture -x shots/3-cold-open-a.png
+          pgrep -x pastel || { echo "::error::Pastel did not start"; exit 1; }
+
       - name: Quit and show the log
         if: always()
         run: |
-          kill "$(cat pid)" 2>/dev/null || true
+          pkill -x pastel 2>/dev/null || true
           sleep 2
           cat pastel.log || true
 
