@@ -1832,7 +1832,7 @@ fn toolbar(
         );
         if te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
             if let Ok(n) = tab.page_input.trim().parse::<u32>() {
-                tab.goto(n.clamp(1, tab.page_count() as u32) - 1);
+                tab.goto(n.clamp(1, tab.page_count().max(1) as u32) - 1);
             }
         }
         ui.label(
