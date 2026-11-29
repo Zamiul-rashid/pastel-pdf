@@ -842,6 +842,64 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// Every file in tests/corpus (broken, encrypted, huge, tiny, rotated, multilingual, cyclic
+    /// outlines, zero pages...) must open or fail cleanly, render, give text, take annotations and
+    /// keep them through save + reopen. CI runs this on Linux, Windows and macOS.
+    #[test]
+    fn corpus_survives_everything() {
+        let Ok(p) = bind_pdfium() else {
+            return eprintln!("skipped: PDFium not available");
+        };
+        let pdfium: &'static Pdfium = Box::leak(Box::new(p));
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+        let mut opened = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "pdf") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let pw = name.starts_with("pw_user").then_some("user123");
+            let Ok(pdf) = pdfium.load_pdf_from_byte_vec(std::fs::read(&path).unwrap(), pw) else {
+                continue; // a clean refusal is the right outcome for broken files
+            };
+            opened += 1;
+            let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
+            let mut outline = vec![];
+            walk_outline(pdf.bookmarks().root(), 0, &mut outline);
+            for (i, page) in pdf.pages().iter().enumerate().take(12) {
+                for rot in 0..4 {
+                    if let Ok(t) = render_thumb(&page, &pages[i], rot) {
+                        assert!(t.size[0] <= 8192 && t.size[1] <= 8192, "{name}: thumbnail {:?} over the GPU limit", t.size);
+                    }
+                }
+                for q in [-6, -2, 0, 3] {
+                    let key = TileKey { page: i as u32, q, rot: 0, tx: 0, ty: 0, ver: 0 };
+                    let _ = render_tile(&page, &pages[i], &key);
+                }
+                let _ = extract_text(&page, &pages[i]);
+            }
+            let doc = Doc { pdf, pages, disk: (path.clone(), None) };
+            if doc.pages.is_empty() {
+                continue;
+            }
+            let before = doc.pdf.pages().get(0).unwrap().annotations().len();
+            let ops = [
+                AnnotOp::Highlight { rects: vec![Rect::from_min_size(pos2(20.0, 20.0), egui::vec2(60.0, 10.0))], color: Color32::YELLOW },
+                AnnotOp::Ink { strokes: vec![vec![pos2(20.0, 40.0), pos2(60.0, 50.0)]], color: Color32::BLUE, width: 2.0 },
+                AnnotOp::Note { at: pos2(30.0, 30.0), text: "corpus".into() },
+            ];
+            for op in &ops {
+                apply_annot(&doc, 0, op).unwrap_or_else(|e| panic!("{name}: annotate: {e}"));
+            }
+            let saved = doc.pdf.save_to_bytes().unwrap_or_else(|e| panic!("{name}: save: {e}"));
+            let again = pdfium.load_pdf_from_byte_vec(saved, pw).unwrap_or_else(|e| panic!("{name}: reopen: {e}"));
+            let after = again.pages().get(0).unwrap().annotations().len();
+            assert!(after >= before + 3, "{name}: annotations lost on save ({before} -> {after})");
+        }
+        assert!(opened >= 20, "only {opened} corpus files opened");
+    }
+
     /// The highlighter's freehand marker is translucent ink: text must show through it.
     #[test]
     fn marker_ink_is_translucent() {

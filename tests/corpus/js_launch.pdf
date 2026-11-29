@@ -1,0 +1,61 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OpenAction 6 0 R /Names << /JavaScript << /Names [(evil) 7 0 R] >> >> /AcroForm << /Fields [] >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [8 0 R 9 0 R 10 0 R] /AA << /O 7 0 R /C 7 0 R >> >>
+endobj
+4 0 obj
+<< /Length 213 >>
+stream
+BT /F1 14 Tf 72 720 Td 18 TL
+(PDF with OpenAction JavaScript, page AA, Launch actions.) Tj T*
+([Launch /bin/sh link]  findme) Tj T*
+() Tj T*
+([JavaScript link]) Tj T*
+() Tj T*
+([Launch with /Win params]) Tj T*
+ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /S /JavaScript /JS (app.alert\('OpenAction JS ran'\); this.print\(\);) >>
+endobj
+7 0 obj
+<< /S /JavaScript /JS (app.launchURL\('http://example.invalid/js-ran', true\);) >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 695 400 712] /Border [0 0 2] /A << /S /Launch /F (/bin/sh) /NewWindow true >> >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 660 400 676] /Border [0 0 2] /A << /S /JavaScript /JS (app.alert\(1\)) >> >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 624 400 640] /Border [0 0 2] /A << /S /Launch /Win << /F (cmd.exe) /P (/c calc) >> >> >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000162 00000 n 
+0000000219 00000 n 
+0000000402 00000 n 
+0000000666 00000 n 
+0000000736 00000 n 
+0000000828 00000 n 
+0000000926 00000 n 
+0000001063 00000 n 
+0000001196 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+1342
+%%EOF
