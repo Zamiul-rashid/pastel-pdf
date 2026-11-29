@@ -2055,10 +2055,10 @@ impl Tab {
                             .hint_text("Password")
                             .desired_width(300.0),
                     );
+                    // Read Enter first: request_focus() makes lost_focus() false again.
+                    let enter = te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                     te.request_focus();
-                    if ui.button("Open").clicked()
-                        || (te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
-                    {
+                    if ui.button("Open").clicked() || enter {
                         submit = Some(input.clone());
                     }
                 });
