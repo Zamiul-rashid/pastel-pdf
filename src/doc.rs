@@ -768,16 +768,36 @@ fn apply_annot(doc: &Doc, page_idx: u32, op: &AnnotOp) -> Result<Option<usize>, 
 /// Write to a temp file in the same directory, fsync, then rename over the target:
 /// a crash mid-save can never leave a half-written PDF.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let tmp = path.with_extension("pdf.pastel-tmp");
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
+    use std::io::{Error, ErrorKind, Write};
+    let meta = std::fs::metadata(path).ok();
+    if meta.as_ref().is_some_and(|m| m.permissions().readonly()) {
+        return Err(Error::new(ErrorKind::PermissionDenied, "the file is read-only"));
     }
-    std::fs::rename(&tmp, path).inspect_err(|_| {
+    // create_new = O_EXCL: never follows a planted symlink or reuses someone else's file.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut n = 0;
+    let (tmp, mut f) = loop {
+        let tmp = path.with_file_name(format!(".{name}.{}-{n}.pastel-tmp", std::process::id()));
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        match o.open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && n < 20 => n += 1,
+            Err(e) => return Err(e),
+        }
+    };
+    let r = meta // keep the original's mode (a 0600 file stays private)
+        .map_or(Ok(()), |m| f.set_permissions(m.permissions()))
+        .and_then(|_| f.write_all(bytes))
+        .and_then(|_| f.sync_all());
+    drop(f); // closed before the rename: Windows can't rename an open file
+    let r = r.and_then(|_| std::fs::rename(&tmp, path));
+    if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
-    })
+    }
+    r
 }
 
 #[cfg(test)]
