@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 install -Dm755 target/release/pastel "$HOME/.local/bin/pastel"
 install -Dm644 pdfium/lib/libpdfium.so "$HOME/.local/lib/pastel/libpdfium.so"
 install -Dm644 packaging/pastel.desktop "$HOME/.local/share/applications/pastel.desktop"
+install -Dm644 assets/icon-256.png "$HOME/.local/share/icons/hicolor/256x256/apps/pastel-pdf.png"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 if [ "${1:-}" = "--default" ]; then
   xdg-mime default pastel.desktop application/pdf

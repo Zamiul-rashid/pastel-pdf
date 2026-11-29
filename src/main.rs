@@ -103,6 +103,11 @@ fn single_instance(paths: &[PathBuf]) -> Option<Receiver<Ipc>> {
 
 static CTX: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
 
+/// Window icon (child windows inherit it from the root window).
+fn icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")).unwrap_or_default()
+}
+
 fn main() -> eframe::Result {
     let paths: Vec<PathBuf> = std::env::args_os()
         .skip(1)
@@ -117,10 +122,11 @@ fn main() -> eframe::Result {
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Pastel")
-            .with_app_id("pastel")
+            .with_app_id("pastel-pdf") // = the .desktop file, so Wayland shows its icon
             .with_inner_size([1180.0, 820.0])
             .with_min_inner_size([480.0, 360.0])
             .with_drag_and_drop(true)
+            .with_icon(icon())
             .with_decorations(cfg!(target_os = "macos")), // window controls live in the tab strip
         persist_window: true,
         ..Default::default()
@@ -154,4 +160,13 @@ fn main() -> eframe::Result {
             Ok(Box::new(app::App::new(cc, paths, ipc)))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn icon_decodes() {
+        let icon = super::icon();
+        assert_eq!((icon.width, icon.height), (256, 256));
+    }
 }

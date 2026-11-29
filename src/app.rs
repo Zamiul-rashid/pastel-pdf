@@ -572,6 +572,7 @@ impl eframe::App for App {
                 .map(|w| {
                     let mut b = ViewportBuilder::default()
                         .with_title(w.title.clone())
+                        .with_app_id("pastel-pdf") // the icon is inherited from the root window
                         .with_min_inner_size([480.0, 360.0])
                         .with_drag_and_drop(true)
                         .with_decorations(decorated(&sh.settings));
