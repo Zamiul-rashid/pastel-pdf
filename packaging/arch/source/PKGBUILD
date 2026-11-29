@@ -15,12 +15,12 @@ optdepends=('vulkan-icd-loader: Vulkan rendering'
             'libx11: X11 session'
             'xdg-desktop-portal: native file dialogs')
 options=('!debug')
-_pdfium=8125 # must match pdfium-render's pdfium_<version> feature in Cargo.toml
+_pdfium=8179 # keep in sync with build/fetch-pdfium.sh
 source=("$pkgname-$pkgver.tar.gz::https://github.com/Zamiul-rashid/pastel-pdf/archive/refs/tags/v$pkgver.tar.gz"
         "pdfium-linux-x64-$_pdfium.tgz::https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F$_pdfium/pdfium-linux-x64.tgz")
 noextract=("pdfium-linux-x64-$_pdfium.tgz")
 sha256sums=('SKIP'
-            'e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659')
+            'b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b')
 
 prepare() {
   cd "$pkgname-$pkgver"
