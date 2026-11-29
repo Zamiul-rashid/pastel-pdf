@@ -7,6 +7,8 @@ if (!(Test-Path $cargo)) {
     & "$env:TEMP\rustup-init.exe" -y --default-host x86_64-pc-windows-gnu --profile minimal
 }
 $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
+# Idempotent: also repairs an interrupted first install (rustup present but no default toolchain).
+rustup default stable-x86_64-pc-windows-gnu
 if (!(Test-Path pdfium\bin\pdfium.dll)) { & .\build\fetch-pdfium.ps1 }
 cargo build --release
 Copy-Item pdfium\bin\pdfium.dll target\release\ -Force
