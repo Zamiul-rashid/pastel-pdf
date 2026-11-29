@@ -782,6 +782,9 @@ fn apply_annot(doc: &Doc, page_idx: u32, op: &AnnotOp) -> Result<Option<usize>, 
 /// a crash mid-save can never leave a half-written PDF.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind, Write};
+    // Save through a symlink to its target instead of replacing the link with a copy.
+    let real = std::fs::canonicalize(path).ok();
+    let path = real.as_deref().unwrap_or(path);
     let meta = std::fs::metadata(path).ok();
     if meta.as_ref().is_some_and(|m| m.permissions().readonly()) {
         return Err(Error::new(ErrorKind::PermissionDenied, "the file is read-only"));
