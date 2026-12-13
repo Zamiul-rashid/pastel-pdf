@@ -1,7 +1,7 @@
 # Binary package for the GitHub release: repackages the tree staged by build/deb.sh.
 # Built by build/package-linux.sh (PASTEL_ROOT = that tree). Users building from source: see source/PKGBUILD.
 pkgname=pastel-pdf
-pkgver=0.2.3
+pkgver=0.2.4
 pkgrel=1
 pkgdesc="Minimal, fast PDF reader with tear-off tabs, built on PDFium"
 arch=('x86_64')
