@@ -2,7 +2,9 @@
 
 ## How a release works
 
-1. Bump `version` in `Cargo.toml` and commit it to `main`.
+1. Bump `version` in `Cargo.toml` and commit it to `main`. On a Linux machine with GNOME, run
+   `cargo build && tests/e2e/wayland-copy.sh` first: CI can't check the Wayland clipboard end to
+   end (it checks that the clipboard backends are built in, with `build/check-clipboard.sh`).
 2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. The **Release** workflow (`.github/workflows/release.yml`) builds every package and publishes
    a GitHub release with these assets: `pastel-pdf_amd64.deb`, `pastel-pdf.x86_64.rpm`,

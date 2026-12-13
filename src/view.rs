@@ -173,6 +173,11 @@ pub struct Tab {
     pub reload_ask: Option<ReloadAsk>,
     /// A reload is in flight; true if the user asked for it (then a failure is shown).
     reloading: Option<bool>,
+    /// A copy waiting for selected pages' text: the selection it was asked for.
+    copy_pending: Option<(Caret, Caret)>,
+    /// Ctrl+A on a page whose text hasn't arrived, and whether Ctrl+C followed it.
+    select_all_pending: Option<u32>,
+    copy_after_select_all: bool,
 }
 
 impl Tab {
@@ -257,6 +262,9 @@ impl Tab {
             canvas_rect: Rect::NOTHING,
             reload_ask: None,
             reloading: None,
+            copy_pending: None,
+            select_all_pending: None,
+            copy_after_select_all: false,
         }
     }
 
@@ -349,6 +357,18 @@ impl Tab {
                 self.text_pending.remove(&page);
                 self.norm.insert(page, search::normalize(&text.chars));
                 self.text.insert(page, text);
+                self.finish_select_all(ctx, tx);
+                // A copy waiting for this page: finish it if the selection is still the same.
+                if self.copy_pending.is_some() {
+                    if self.copy_pending != self.sel {
+                        self.copy_pending = None;
+                    } else if let Some(t) = self.selected_text() {
+                        self.copy_pending = None;
+                        if !t.is_empty() {
+                            ctx.copy_text(t);
+                        }
+                    }
+                }
                 if !self.find.pat.is_empty() {
                     let keep = self.find.hits.get(self.find.cur).map(|h| (h.page, h.a));
                     self.search_page(page);
@@ -490,6 +510,9 @@ impl Tab {
         self.sel = None;
         self.selecting = false;
         self.sel_popup = false;
+        self.copy_pending = None;
+        self.select_all_pending = None;
+        self.copy_after_select_all = false;
         self.stroke.clear();
         self.overlays.clear();
         // Undo entries point at annotations of the old file.
@@ -900,24 +923,62 @@ impl Tab {
         (len > 0 && from <= to).then_some((from, to))
     }
 
-    pub fn selected_text(&self) -> String {
+    /// The selection as clipboard text (see `copytext`), or None while a selected page's text
+    /// is still on its way from the document thread.
+    pub fn selected_text(&self) -> Option<String> {
         let Some((a, b)) = self.sel_range() else {
-            return String::new();
+            return Some(String::new());
         };
-        let mut s = String::new();
+        let mut pages = vec![];
         for p in a.page..=b.page {
-            if let (Some((f, t)), Some(text)) = (self.page_sel(p), self.text.get(&p)) {
-                s.extend(
-                    text.chars[f..=t]
-                        .iter()
-                        .filter(|&&c| c != '\r' && c != '\u{FFFD}'),
-                );
-                if p != b.page {
-                    s.push('\n');
-                }
+            let text = self.text.get(&p)?;
+            if let Some((from, to)) = self.page_sel(p) {
+                pages.push(crate::copytext::PageSel {
+                    chars: &text.chars,
+                    boxes: &text.boxes,
+                    from,
+                    to,
+                });
             }
         }
-        s
+        Some(crate::copytext::copy_text(&pages))
+    }
+
+    /// Selects the whole page Ctrl+A asked for, once its text is here; a Ctrl+C pressed
+    /// meanwhile copies it then.
+    fn finish_select_all(&mut self, ctx: &Context, tx: &Sender<Cmd>) {
+        let Some(p) = self.select_all_pending else { return };
+        let Some(len) = self.text.get(&p).map(|t| t.chars.len()) else { return };
+        self.select_all_pending = None;
+        if len > 0 {
+            self.sel = Some((Caret { page: p, idx: 0 }, Caret { page: p, idx: len - 1 }));
+            self.sel_popup = true;
+        }
+        if std::mem::take(&mut self.copy_after_select_all) {
+            self.copy_selection(ctx, tx);
+        }
+    }
+
+    /// Ctrl+C or the Copy button. If a selected page's text hasn't arrived yet, ask for it and
+    /// finish the copy when it does, so no page is silently left out.
+    fn copy_selection(&mut self, ctx: &Context, tx: &Sender<Cmd>) {
+        self.copy_pending = None;
+        if self.select_all_pending.is_some() {
+            self.copy_after_select_all = true; // Ctrl+A, Ctrl+C before the page's text arrived
+            return;
+        }
+        match self.selected_text() {
+            Some(t) if t.is_empty() => {}
+            Some(t) => ctx.copy_text(t),
+            None => {
+                if let Some((a, b)) = self.sel_range() {
+                    for p in a.page..=b.page {
+                        self.request_text(tx, p);
+                    }
+                }
+                self.copy_pending = self.sel;
+            }
+        }
     }
 
     fn highlight_selection(&mut self, tx: &Sender<Cmd>) {
@@ -941,7 +1002,7 @@ impl Tab {
     pub fn open_find(&mut self) {
         self.find.open = true;
         self.find.focus = true;
-        if let Some(t) = Some(self.selected_text()).filter(|t| !t.is_empty() && t.len() < 80) {
+        if let Some(t) = self.selected_text().filter(|t| !t.is_empty() && t.len() < 80 && !t.contains('\n')) {
             self.find.query = t;
             self.find.dirty_at = Some(0.0);
         }
@@ -1511,18 +1572,10 @@ impl Tab {
                 self.set_zoom(1.0, None, now);
             }
             if sel_all {
-                let p = self.current_page;
-                self.request_text(tx, p);
-                if let Some(len) = self.text.get(&p).map(|t| t.chars.len()).filter(|&l| l > 0) {
-                    self.sel = Some((
-                        Caret { page: p, idx: 0 },
-                        Caret {
-                            page: p,
-                            idx: len - 1,
-                        },
-                    ));
-                    self.sel_popup = true;
-                }
+                // The page's text may not be here yet (it loads on hover): finish when it is.
+                self.select_all_pending = Some(self.current_page);
+                self.request_text(tx, self.current_page);
+                self.finish_select_all(&ctx, tx);
             }
             if esc {
                 if self.find.open {
@@ -1534,10 +1587,7 @@ impl Tab {
                 }
             }
             if events.iter().any(|e| matches!(e, Event::Copy)) {
-                let t = self.selected_text();
-                if !t.is_empty() {
-                    ctx.copy_text(t);
-                }
+                self.copy_selection(&ctx, tx);
             }
         }
 
@@ -1586,6 +1636,8 @@ impl Tab {
                             if let Some(idx) = self.hit_char(pg, d, 8.0) {
                                 self.sel = Some((Caret { page: pg, idx }, Caret { page: pg, idx }));
                                 self.selecting = true;
+                                self.select_all_pending = None; // a manual selection wins over a late Ctrl+A
+                                self.copy_after_select_all = false;
                             }
                         }
                     }
@@ -2158,8 +2210,7 @@ impl Tab {
                                     }
                                     ui.separator();
                                     if ui.button("Copy").clicked() {
-                                        let t = self.selected_text();
-                                        ui.ctx().copy_text(t);
+                                        self.copy_selection(ui.ctx(), tx);
                                         self.sel_popup = false;
                                     }
                                 });

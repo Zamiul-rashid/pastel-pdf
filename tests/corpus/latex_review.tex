@@ -1,0 +1,30 @@
+% Review-copy layout for Pastel's copy tests: two columns, zero-padded margin line numbers
+% (like an ACL review copy), an abstract narrower than the column, hyphenation, a table with
+% numbered rows. Build: pdflatex latex_review.tex
+\documentclass[twocolumn,10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[switch]{lineno}
+\makeatletter
+\renewcommand\thelinenumber{\ifnum\c@linenumber<10 00\else\ifnum\c@linenumber<100 0\fi\fi\arabic{linenumber}}
+\makeatother
+\begin{document}
+\linenumbers
+\title{A Review Copy}\author{Anonymous}\date{}
+\twocolumn[\maketitle
+\begin{center}\begin{minipage}{0.8\textwidth}\textbf{Abstract.} Fine-tuning a multimodal model on something new can make it forget what it already does. We see this in two settings, and we repair the damage without labels, without retraining and without advance knowledge of what to protect.\end{minipage}\end{center}\vspace{1em}]
+\section{Introduction}
+Low-rank adaptation is the common way to teach a multimodal model something new. It can also erase something old, which is catastrophic forgetting. We study this in two settings. In the first, an optical character recognition model learns a new language, and its character error rate on a related language rises sharply. In the second, a vision language model learns a new domain, and its answers to general questions get worse. Retraining with replay is the usual remedy, but it needs labelled data of the old skill before training starts.
+
+Our contribution is a repair that works after training. It is one linear solve per layer, and it reads only a finished adapter and a few unlabelled inputs of the old skill. Internationalization notwithstanding, the characteristically uncharacteristic phenomenon persists across heterogeneous configurations.
+
+\begin{tabular}{rlr}
+1 & Alpha & 0.91\\
+2 & Beta & 0.88\\
+3 & Gamma & 0.79\\
+4 & Delta & 0.70\\
+5 & Epsilon & 0.61\\
+\end{tabular}
+
+After the table the text continues with a paragraph that is long enough to wrap across several lines of the column, so that joining can be checked below the table too.
+\end{document}

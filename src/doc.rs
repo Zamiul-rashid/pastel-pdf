@@ -995,6 +995,60 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// A review copy (tests/corpus/latex_review.tex: `lineno` numbers in the gutter under a
+    /// full-width abstract): the numbers are left out, paragraphs rejoin, and a table's own
+    /// numbered rows keep their numbers and line breaks.
+    #[test]
+    fn copy_from_a_review_copy() {
+        let Ok(pdfium) = pdfium() else {
+            return eprintln!("skipped: PDFium not available");
+        };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/latex_review.pdf");
+        let pdf = pdfium.load_pdf_from_byte_vec(std::fs::read(path).unwrap(), None).unwrap();
+        let page = pdf.pages().get(0).unwrap();
+        let t = extract_text(&page, &page_info(&page));
+        let sel = crate::copytext::PageSel { chars: &t.chars, boxes: &t.boxes, from: 0, to: t.chars.len() - 1 };
+        let text = crate::copytext::copy_text(&[sel]).replace("\r\n", "\n");
+        for n in 1..=23 {
+            assert!(!text.contains(&format!("{n:03}")), "line number {n:03} left in:\n{text}");
+        }
+        for whole in [
+            "1 Introduction\nLow-rank adaptation is the common way to teach a multimodal model something new.",
+            "Retraining with replay is the usual remedy, but it needs labelled data of the old skill before training starts.\nOur contribution",
+            "Our contribution is a repair that works after training. It is one linear solve per layer,",
+            "the characteristically uncharacteristic phenomenon persists across heterogeneous configurations.\n1 Alpha 0.91\n2 Beta 0.88\n3 Gamma 0.79\n4 Delta 0.70\n5 Epsilon 0.61\nAfter the table",
+            "so that joining can be checked below the table too.",
+        ] {
+            assert!(text.contains(whole), "missing {whole:?} in:\n{text}");
+        }
+    }
+
+    /// Copying a whole LaTeX page (tests/corpus/latex_twocol.tex, built with pdflatex): words
+    /// hyphenated at line ends come back whole, a paragraph is one line, and nothing invisible
+    /// is left inside the words.
+    #[test]
+    fn copy_from_a_latex_page() {
+        let Ok(pdfium) = pdfium() else {
+            return eprintln!("skipped: PDFium not available");
+        };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/latex_twocol.pdf");
+        let pdf = pdfium.load_pdf_from_byte_vec(std::fs::read(path).unwrap(), None).unwrap();
+        let page = pdf.pages().get(0).unwrap();
+        let t = extract_text(&page, &page_info(&page));
+        let sel = crate::copytext::PageSel { chars: &t.chars, boxes: &t.boxes, from: 0, to: t.chars.len() - 1 };
+        let text = crate::copytext::copy_text(&[sel]).replace("\r\n", "\n");
+        assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "control characters: {text:?}");
+        for whole in [
+            "1 Introduction\nThe efficient final configuration of affine flows offers significant benefits for first-order classification.",
+            "We find that the officially fluffy baseline suffers from insufficiently calibrated representations, particularly in multilingual1 settings.",
+            "Our contribution is threefold: (i) a differentiable reparameterization;",
+            "across seventeen benchmarks; and (iii) state-of-the-art results whose improvements are statistically significant",
+            "Internationalization and counterrevolutionary misunderstandings notwithstanding, the characteristically uncharacteristic phenomenon persists across heterogeneous configurations.",
+        ] {
+            assert!(text.contains(whole), "missing {whole:?} in:\n{text}");
+        }
+    }
+
     /// LaTeX rewriting the open PDF: a half-written file is reported but never swapped in, the
     /// finished file replaces the document (and renders), and our own Save is not reported.
     #[test]
@@ -1078,7 +1132,10 @@ mod tests {
                     let key = TileKey { page: i as u32, q, rot: 0, tx: 0, ty: 0, ver: 0 };
                     let _ = render_tile(&page, &pages[i], &key);
                 }
-                let _ = extract_text(&page, &pages[i]);
+                // Copying the whole page must work on every file too (never a panic).
+                let t = extract_text(&page, &pages[i]);
+                let to = t.chars.len().saturating_sub(1);
+                let _ = crate::copytext::copy_text(&[crate::copytext::PageSel { chars: &t.chars, boxes: &t.boxes, from: 0, to }]);
             }
             let doc = Doc { pdf, pages, disk: Disk::new(path.clone(), None, None) };
             if doc.pages.is_empty() {
