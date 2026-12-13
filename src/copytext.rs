@@ -172,7 +172,13 @@ fn vertical(ink: &[usize], boxes: &[Rect]) -> bool {
 }
 
 fn is_ink(c: char, b: Rect) -> bool {
-    !c.is_whitespace() && !c.is_control() && b.is_positive()
+    !c.is_whitespace() && !c.is_control() && placed(b)
+}
+
+/// A usable character position. A crafted PDF can make PDFium report infinite or NaN boxes:
+/// those count as no position at all, so no arithmetic below ever sees them.
+fn placed(b: Rect) -> bool {
+    b.is_finite() && b.is_positive()
 }
 
 /// The characters of one line as clipboard text. `skip` marks margin line numbers.
@@ -200,7 +206,7 @@ fn clean(chars: &[char], boxes: &[Rect], skip: &[bool]) -> String {
                     .find(|&j| !skip[j] && !chars[j].is_whitespace() && !chars[j].is_control());
                 let wraps = c == '\u{2}'
                     || next.is_some_and(|j| {
-                        boxes[i].is_positive() && boxes[j].is_positive() && !same_row(boxes[i], boxes[j])
+                        placed(boxes[i]) && placed(boxes[j]) && !same_row(boxes[i], boxes[j])
                     });
                 if !wraps {
                     s.push(c);
@@ -411,7 +417,9 @@ fn page_lines(chars: &[char], boxes: &[Rect], skip: &[bool]) -> Vec<Line> {
         let mut rights: Vec<f32> = peers.iter().map(|m| m.rect.right()).collect();
         lefts.sort_by(f32::total_cmp);
         rights.sort_by(f32::total_cmp);
-        let (col_left, col_right) = (lefts[lefts.len() / 4], rights[rights.len() * 3 / 4]);
+        // The line is always its own peer, but never index on that: fall back to its own edges.
+        let col_left = lefts.get(lefts.len() / 4).copied().unwrap_or(left);
+        let col_right = rights.get(rights.len() * 3 / 4).copied().unwrap_or(right);
         // Where the line ends, not its extent: a merged two-row line's last row may be short.
         let end = |m: &Line| if rtl { m.last.left() } else { m.last.right() };
         let at_edge = peers.len() >= 2
@@ -740,6 +748,27 @@ mod tests {
             }
         }
         assert_eq!(all(&chars, &boxes), "縦書き文章\n次の行です");
+    }
+
+    #[test]
+    fn hostile_positions_never_panic() {
+        // Infinite and NaN boxes, as a crafted PDF could make PDFium report.
+        let bad = [
+            Rect::from_min_max(pos2(f32::NEG_INFINITY, 0.0), pos2(f32::INFINITY, 10.0)),
+            Rect::from_min_max(pos2(f32::NAN, f32::NAN), pos2(f32::NAN, f32::NAN)),
+            Rect::from_min_max(pos2(-3e38, -3e38), pos2(3e38, 3e38)),
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(f32::MAX, f32::MAX)),
+        ];
+        for b in bad {
+            let (mut chars, mut boxes) = page(&[(72.0, 80.0, "a normal line of text here"), (72.0, 92.0, "001 and another one ends -")]);
+            for k in (0..chars.len()).step_by(3) {
+                boxes[k] = b;
+            }
+            chars.extend(['\r', '\n', '0', '0', '2', ' ', 'x', '\u{2}', 'y']);
+            boxes.extend([Rect::NOTHING, Rect::NOTHING, b, b, b, Rect::NOTHING, b, b, b]);
+            let text = all(&chars, &boxes);
+            assert!(text.contains("ormal"), "{b:?}: {text}");
+        }
     }
 
     #[test]
