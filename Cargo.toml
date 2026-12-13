@@ -9,7 +9,9 @@ homepage = "https://zamiul-rashid.github.io/pastel-pdf/"
 
 [dependencies]
 crossbeam-channel = "0.5.17"
-eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11", "persistence", "links"] }
+# "clipboard" is what lets copied text reach other apps (arboard; smithay-clipboard on Wayland).
+# Without it egui keeps copies inside Pastel. build/check-clipboard.sh fails CI if it goes missing.
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11", "persistence", "links", "clipboard"] }
 egui = { version = "0.37", default-features = false }
 interprocess = "2.4.10"
 pdfium-render = { version = "0.9.6", default-features = false, features = ["pdfium_8125", "thread_safe"] }

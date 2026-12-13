@@ -20,6 +20,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
+      - name: Copy reaches the system clipboard
+        shell: bash
+        run: ./build/check-clipboard.sh
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev dpkg-dev
       - run: ./build/fetch-pdfium.sh
       # .deb, .rpm (fedora container), .pkg.tar.zst (archlinux container), then install + `--version`
@@ -46,6 +49,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
+      - name: Copy reaches the system clipboard
+        shell: bash
+        run: ./build/check-clipboard.sh
       - run: ./build/fetch-pdfium.ps1
         shell: pwsh
       - run: cargo build --release
@@ -100,6 +106,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
+      - name: Copy reaches the system clipboard
+        shell: bash
+        run: ./build/check-clipboard.sh
       # Builds Pastel.app, ad-hoc signs it, runs the bundled binary's --version, makes the .dmg.
       - run: ./build/package-macos.sh
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
