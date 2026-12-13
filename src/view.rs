@@ -93,6 +93,15 @@ enum Undo {
     Hide { page: u32, index: usize },
 }
 
+/// Why the reload bar is up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReloadAsk {
+    /// Another program changed the file, and this tab has unsaved work (or auto-reload is off).
+    Changed,
+    /// F5 with unsaved work.
+    Manual,
+}
+
 struct Overlay {
     page: u32,
     pts: Vec<Pos2>,
@@ -160,6 +169,10 @@ pub struct Tab {
     pub page_input: String,
     pub toast: Option<(String, f64)>,
     pub canvas_rect: Rect,
+    /// The bar that offers to reload from disk.
+    pub reload_ask: Option<ReloadAsk>,
+    /// A reload is in flight; true if the user asked for it (then a failure is shown).
+    reloading: Option<bool>,
 }
 
 impl Tab {
@@ -242,6 +255,8 @@ impl Tab {
             page_input: String::new(),
             toast: None,
             canvas_rect: Rect::NOTHING,
+            reload_ask: None,
+            reloading: None,
         }
     }
 
@@ -387,9 +402,173 @@ impl Tab {
                 self.save_failed = true;
                 self.say(ctx, format!("Save failed: {err}"));
             }
+            // The app routes this through file_changed() with the auto-reload setting.
+            Res::FileChanged { .. } => self.file_changed(false, tx),
+            Res::Reloaded { info, .. } => {
+                if self.reloading.take() == Some(true) {
+                    self.say(ctx, "Reloaded");
+                }
+                self.replace_document(info);
+            }
+            Res::ReloadFailed { err, .. } => {
+                if self.reloading.take() == Some(true) {
+                    self.say(ctx, format!("Couldn't reload: {err}"));
+                }
+            }
         }
-        let _ = tx;
         false
+    }
+
+    /// Another program changed the file. A tab with nothing to lose reloads at once; otherwise
+    /// the bar asks first, so unsaved annotations are never thrown away silently.
+    pub fn file_changed(&mut self, auto: bool, tx: &Sender<Cmd>) {
+        if !self.is_ready() {
+            return;
+        }
+        if auto && !self.has_unsaved() && self.reload_ask.is_none() {
+            self.reload(tx, false);
+        } else {
+            self.reload_ask = Some(ReloadAsk::Changed);
+        }
+    }
+
+    /// F5: read the file again. Asks first if that would discard unsaved work; retries a file
+    /// that failed to open (e.g. opened while LaTeX was still writing it).
+    pub fn reload_now(&mut self, tx: &Sender<Cmd>) {
+        match self.load {
+            Load::Ready if self.has_unsaved() => self.reload_ask = Some(ReloadAsk::Manual),
+            Load::Ready => self.reload(tx, true),
+            Load::Failed(_) => {
+                self.load = Load::Loading;
+                let _ = tx.send(Cmd::Open {
+                    id: self.id,
+                    path: self.path.clone(),
+                    password: None,
+                });
+            }
+            Load::Loading | Load::Password { .. } => {}
+        }
+    }
+
+    fn reload(&mut self, tx: &Sender<Cmd>, manual: bool) {
+        self.reload_ask = None;
+        self.reloading = Some(manual || self.reloading == Some(true));
+        let _ = tx.send(Cmd::Reload { id: self.id });
+    }
+
+    /// Swap in the re-read file, keeping the scroll position and zoom. Cached pictures of pages
+    /// whose size didn't change stay on screen until the new ones are drawn, so nothing flickers.
+    fn replace_document(&mut self, info: doc::DocInfo) {
+        // Where we are, as a page and an offset into it (layout units).
+        let anchor = (self.current_page, self.layout.get(self.current_page as usize).map(|r| self.scroll.y - r.top()));
+        let old = std::mem::replace(&mut self.pages, info.pages);
+        let n = self.pages.len();
+        let same = |p: u32| {
+            let i = p as usize;
+            i < n && old.get(i).is_some_and(|o| doc::rotated_size(o, 0) == doc::rotated_size(&self.pages[i], 0))
+        };
+        let mut freed = 0;
+        self.tiles.retain(|k, t| {
+            let keep = same(k.page);
+            if !keep {
+                freed += t.bytes;
+            }
+            keep
+        });
+        self.tile_bytes -= freed;
+        self.thumbs.retain(|&p, _| same(p));
+        // A new version for every page: everything is drawn again from the new file.
+        let next = self.ver.iter().copied().max().unwrap_or(0) + 1;
+        self.ver = vec![next; n];
+        self.outline = info.outline;
+        self.layout.clear();
+        self.pending.clear();
+        self.thumb_pending.clear();
+        self.text.clear();
+        self.norm.clear();
+        self.text_pending.clear();
+        self.sel = None;
+        self.selecting = false;
+        self.sel_popup = false;
+        self.stroke.clear();
+        self.overlays.clear();
+        // Undo entries point at annotations of the old file.
+        self.undo.clear();
+        self.redo.clear();
+        self.annot_inflight.clear();
+        self.note = None;
+        self.dirty = false;
+        self.save_failed = false;
+        self.reload_ask = None;
+        self.current_page = self.current_page.min(n.saturating_sub(1) as u32);
+        // Rebuild the layout now: left for later it would snap to the top of the page.
+        if self.keep_page.is_none() {
+            self.ensure_layout();
+            if let (Some(off), Some(r)) = (anchor.1, self.layout.get(anchor.0 as usize)) {
+                self.keep_page = None;
+                self.scroll.y = r.top() + off;
+                self.target = None;
+            }
+        }
+        self.find.hits.clear();
+        self.find.cur = 0;
+        if !self.find.pat.is_empty() {
+            self.find.dirty_at = Some(0.0); // search the new text
+        }
+    }
+
+    fn reload_bar(&mut self, ui: &mut Ui, c: Rect, tx: &Sender<Cmd>, pal: &Pal) {
+        let Some(ask) = self.reload_ask else { return };
+        let msg = match ask {
+            ReloadAsk::Changed if self.has_unsaved() => {
+                "Another program changed this file. Reloading discards your unsaved annotations."
+            }
+            ReloadAsk::Changed => "Another program changed this file.",
+            ReloadAsk::Manual => "Reload from disk? Your unsaved annotations will be discarded.",
+        };
+        let keep = if self.has_unsaved() { "Keep my changes" } else { "Not now" };
+        let top = c.top() + if self.find.open { 64.0 } else { 12.0 };
+        let mut choice = None;
+        Area::new(ui.scope_id().with(("reload", self.id)))
+            .order(Order::Foreground)
+            .fixed_pos(pos2(c.center().x, top))
+            .pivot(Align2::CENTER_TOP)
+            .show(ui.ctx(), |ui| {
+                Frame::new()
+                    .fill(pal.surface)
+                    .stroke(Stroke::new(1.0, pal.border))
+                    .corner_radius(12)
+                    .inner_margin(egui::Margin::symmetric(12, 8))
+                    .shadow(egui::Shadow {
+                        offset: [0, 6],
+                        blur: 20,
+                        spread: 0,
+                        color: pal.shadow,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_max_width((c.width() - 32.0).max(200.0));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new(msg).color(pal.text).size(13.0));
+                            if ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("Reload").color(pal.on_accent))
+                                        .fill(pal.accent),
+                                )
+                                .clicked()
+                            {
+                                choice = Some(true);
+                            }
+                            if ui.button(keep).clicked() {
+                                choice = Some(false);
+                            }
+                        });
+                    });
+            });
+        match choice {
+            Some(true) => self.reload(tx, ask == ReloadAsk::Manual),
+            Some(false) => self.reload_ask = None,
+            None => {}
+        }
     }
 
     fn push_undo(&mut self, u: Undo) {
@@ -988,6 +1167,7 @@ impl Tab {
         if self.find.open {
             self.find_bar(ui, c, tx, pal);
         }
+        self.reload_bar(ui, c, tx, pal);
         self.popups(ui, c, tx, pal);
 
         if animating

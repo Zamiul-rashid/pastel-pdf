@@ -6,6 +6,7 @@ A minimal, fast PDF reader in Rust, modeled on the simplicity of Edge's PDF view
 - **Smooth at any refresh rate.** Pages render as 512 px tiles on a background thread, and frames are vsync-paced at your display's rate. While you zoom, the current tiles are scaled instantly and sharp ones replace them about 120 ms later.
 - **Find with fuzzy matching.** Typo-tolerant search (Myers bit-parallel algorithm) that works in any script, including Bengali.
 - **Annotations.** Highlight, pen, eraser and sticky notes, with undo/redo. Saving writes a temporary file and then swaps it in, so a crash can't corrupt your PDF.
+- **Follows the file.** When another program rewrites an open PDF (say, LaTeX recompiling), the tab reloads and keeps your place. A tab with unsaved annotations asks first.
 - **Pastel themes.** Light and dark, with an outline and page-thumbnail sidebar.
 
 ## Install
@@ -51,6 +52,7 @@ packaging/install-linux.sh --default
 | Ctrl+Shift+B | Vertical tabs, then collapse them to a rail |
 | Ctrl+Z / Ctrl+Y | Undo / redo annotations |
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
+| F5, Ctrl+R | Reload from disk |
 | F12 | Frame-time overlay |
 
 ## Layout

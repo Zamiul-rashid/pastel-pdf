@@ -7,6 +7,7 @@ use pdfium_render::prelude::*;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 pub type DocId = u64;
 pub const TILE: u32 = 512;
@@ -143,6 +144,10 @@ pub enum Cmd {
         id: DocId,
         path: PathBuf,
     },
+    /// Read the file again (another program changed it) and replace the document.
+    Reload {
+        id: DocId,
+    },
 }
 
 pub enum Res {
@@ -190,6 +195,20 @@ pub enum Res {
         id: DocId,
         err: String,
     },
+    /// Another program changed the file, and it has stopped changing.
+    FileChanged {
+        id: DocId,
+    },
+    /// The file was read again; the old document is gone.
+    Reloaded {
+        id: DocId,
+        info: DocInfo,
+    },
+    /// The new file didn't open (e.g. still being written); the old document stays.
+    ReloadFailed {
+        id: DocId,
+        err: String,
+    },
 }
 
 impl Res {
@@ -203,7 +222,10 @@ impl Res {
             | Res::Text { id, .. }
             | Res::Annot { id, .. }
             | Res::Saved { id, .. }
-            | Res::SaveFailed { id, .. } => *id,
+            | Res::SaveFailed { id, .. }
+            | Res::FileChanged { id }
+            | Res::Reloaded { id, .. }
+            | Res::ReloadFailed { id, .. } => *id,
         }
     }
 }
@@ -233,7 +255,15 @@ pub fn spawn(waker: Waker) -> (Sender<Cmd>, Receiver<Res>) {
     (cmd_tx, res_rx)
 }
 
-pub(crate) fn bind_pdfium() -> Result<Pdfium, String> {
+/// The process's one PDFium: it can be bound only once per process (a second bind fails).
+pub(crate) fn pdfium() -> Result<&'static Pdfium, String> {
+    static PDFIUM: std::sync::OnceLock<Result<&'static Pdfium, String>> = std::sync::OnceLock::new();
+    PDFIUM
+        .get_or_init(|| bind_pdfium().map(|p| &*Box::leak(Box::new(p))))
+        .clone()
+}
+
+fn bind_pdfium() -> Result<Pdfium, String> {
     let mut dirs: Vec<PathBuf> = vec![];
     if let Some(exe_dir) = std::env::current_exe()
         .ok()
@@ -267,13 +297,65 @@ pub(crate) fn bind_pdfium() -> Result<Pdfium, String> {
 struct Doc {
     pdf: PdfDocument<'static>,
     pages: Vec<PageInfo>,
-    /// The file it was read from and its mtime then: Save refuses to overwrite a newer file.
-    disk: (PathBuf, Option<std::time::SystemTime>),
+    disk: Disk,
 }
 
-fn mtime(p: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+/// A file's modification time and size: both, so a rewrite within the same mtime tick still shows.
+type Stamp = (SystemTime, u64);
+
+fn stamp(p: &Path) -> Option<Stamp> {
+    std::fs::metadata(p).ok().and_then(|m| Some((m.modified().ok()?, m.len())))
 }
+
+/// The file a document was read from. Save refuses to overwrite a newer file, and the watcher
+/// reports a change once the file has stopped changing (LaTeX writes its PDF in pieces).
+struct Disk {
+    path: PathBuf,
+    /// The file's stamp when it was read or last saved by us.
+    stamp: Option<Stamp>,
+    password: Option<String>,
+    /// A new stamp, and when it was first seen: reported once it has held for `SETTLE`.
+    seen: Option<(Stamp, Instant)>,
+    /// The stamp already reported, so one change is reported once.
+    reported: Option<Stamp>,
+}
+
+impl Disk {
+    fn new(path: PathBuf, stamp: Option<Stamp>, password: Option<String>) -> Self {
+        Self {
+            path,
+            stamp,
+            password,
+            seen: None,
+            reported: None,
+        }
+    }
+
+    /// Called every `WATCH_EVERY`: true when a settled change should be reported now.
+    fn changed(&mut self, now: Option<Stamp>) -> bool {
+        // A missing file (deleted before a rewrite) or our own last stamp: nothing to report.
+        let Some(now) = now.filter(|&n| Some(n) != self.stamp && Some(n) != self.reported) else {
+            self.seen = None;
+            return false;
+        };
+        match self.seen {
+            Some((s, at)) if s == now => {
+                if at.elapsed() >= SETTLE {
+                    self.seen = None;
+                    self.reported = Some(now);
+                    return true;
+                }
+            }
+            _ => self.seen = Some((now, Instant::now())),
+        }
+        false
+    }
+}
+
+/// How often open files are checked for changes by other programs.
+const WATCH_EVERY: Duration = Duration::from_millis(300);
+/// How long a changed file must stay unchanged before it is reloaded.
+const SETTLE: Duration = Duration::from_millis(400);
 
 struct Worker {
     rx: Receiver<Cmd>,
@@ -292,7 +374,7 @@ const MAX_QUEUED_TILES: usize = 96;
 impl Worker {
     fn new(rx: Receiver<Cmd>, tx: Sender<Res>, waker: Waker) -> Self {
         // Leaked once: documents borrow PDFium for the life of the process.
-        let pdfium = bind_pdfium().map(|p| &*Box::leak(Box::new(p)));
+        let pdfium = pdfium();
         Self {
             rx,
             tx,
@@ -310,24 +392,50 @@ impl Worker {
         let _ = self.tx.send(r);
     }
 
+    fn idle(&self) -> bool {
+        self.ctrl.is_empty() && self.tiles.is_empty() && self.thumbs.is_empty() && self.texts.is_empty()
+    }
+
     fn run(mut self) {
+        let mut watched = Instant::now();
         loop {
-            if self.ctrl.is_empty()
-                && self.tiles.is_empty()
-                && self.thumbs.is_empty()
-                && self.texts.is_empty()
-            {
-                match self.rx.recv() {
+            if self.idle() {
+                match self.rx.recv_timeout(WATCH_EVERY.saturating_sub(watched.elapsed())) {
                     Ok(c) => self.push(c),
-                    Err(_) => return,
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
                 }
             }
             while let Ok(c) = self.rx.try_recv() {
                 self.push(c);
             }
-            self.step();
-            self.waker.wake();
+            let mut woke = false;
+            if watched.elapsed() >= WATCH_EVERY {
+                watched = Instant::now();
+                woke = self.watch();
+            }
+            if !self.idle() {
+                self.step();
+                woke = true;
+            }
+            if woke {
+                self.waker.wake();
+            }
         }
+    }
+
+    /// Reports files another program changed. True if anything was reported.
+    fn watch(&mut self) -> bool {
+        let mut changed = vec![];
+        for (&id, d) in self.docs.iter_mut() {
+            if d.disk.changed(stamp(&d.disk.path)) {
+                changed.push(id);
+            }
+        }
+        for &id in &changed {
+            self.send(Res::FileChanged { id });
+        }
+        !changed.is_empty()
     }
 
     fn push(&mut self, c: Cmd) {
@@ -355,7 +463,8 @@ impl Worker {
     fn step(&mut self) {
         if let Some(c) = self.ctrl.pop_front() {
             match c {
-                Cmd::Open { id, path, password } => self.open(id, &path, password.as_deref()),
+                Cmd::Open { id, path, password } => self.open(id, &path, password),
+                Cmd::Reload { id } => self.reload(id),
                 Cmd::Annot { id, page, op } => {
                     let result = match self.docs.get(&id) {
                         Some(d) => apply_annot(d, page, &op).map_err(|e| e.to_string()),
@@ -370,7 +479,7 @@ impl Worker {
                 }
                 Cmd::Save { id, path } => {
                     let r = match self.docs.get_mut(&id) {
-                        Some(d) if d.disk.0 == path && d.disk.1.is_some() && mtime(&path).is_some_and(|m| Some(m) != d.disk.1) => {
+                        Some(d) if d.disk.path == path && d.disk.stamp.is_some() && stamp(&path).is_some_and(|m| Some(m) != d.disk.stamp) => {
                             Err("another program changed the file since it was opened (use Save As)".into())
                         }
                         Some(d) => d
@@ -378,7 +487,7 @@ impl Worker {
                             .save_to_bytes()
                             .map_err(|e| e.to_string())
                             .and_then(|b| atomic_write(&path, &b).map_err(|e| e.to_string()))
-                            .map(|()| d.disk = (path.clone(), mtime(&path))),
+                            .map(|()| d.disk = Disk::new(path.clone(), stamp(&path), d.disk.password.take())),
                         None => Err("document closed".into()),
                     };
                     self.send(match r {
@@ -448,7 +557,7 @@ impl Worker {
         }
     }
 
-    fn open(&mut self, id: DocId, path: &Path, password: Option<&str>) {
+    fn open(&mut self, id: DocId, path: &Path, password: Option<String>) {
         let pdfium = match &self.pdfium {
             Ok(p) => *p,
             Err(e) => {
@@ -459,7 +568,7 @@ impl Worker {
                 });
             }
         };
-        let stamp = mtime(path);
+        let stamp = stamp(path);
         // Read into memory: the file is not held open, so saving over it works on every OS.
         let bytes = match std::fs::read(path) {
             Ok(b) => b,
@@ -471,7 +580,7 @@ impl Worker {
                 });
             }
         };
-        match pdfium.load_pdf_from_byte_vec(bytes, password) {
+        match pdfium.load_pdf_from_byte_vec(bytes, password.as_deref()) {
             Ok(pdf) => {
                 let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
                 let mut outline = vec![];
@@ -483,7 +592,8 @@ impl Worker {
                         outline,
                     },
                 });
-                self.docs.insert(id, Doc { pdf, pages, disk: (path.to_path_buf(), stamp) });
+                let disk = Disk::new(path.to_path_buf(), stamp, password);
+                self.docs.insert(id, Doc { pdf, pages, disk });
             }
             Err(PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError)) => {
                 self.send(Res::OpenFailed {
@@ -494,21 +604,64 @@ impl Worker {
             }
             Err(e) => self.send(Res::OpenFailed {
                 id,
-                err: match e {
-                    PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FormatError) => {
-                        "This file isn't a PDF, or it is damaged.".into()
-                    }
-                    PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FileError) => {
-                        "This file couldn't be read.".into()
-                    }
-                    PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::SecurityError) => {
-                        "This PDF uses an encryption Pastel can't open.".into()
-                    }
-                    e => format!("Couldn't open this PDF ({e})."),
-                },
+                err: open_error(e),
                 password: false,
             }),
         }
+    }
+
+    /// Replaces a document with the file's current contents. On failure (a half-written or
+    /// deleted file) the old document stays, and the next change is reported again.
+    fn reload(&mut self, id: DocId) {
+        let (Ok(pdfium), Some(d)) = (&self.pdfium, self.docs.get_mut(&id)) else {
+            return;
+        };
+        let stamp = stamp(&d.disk.path);
+        let loaded = std::fs::read(&d.disk.path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| {
+                pdfium
+                    .load_pdf_from_byte_vec(b, d.disk.password.as_deref())
+                    .map_err(open_error)
+            });
+        match loaded {
+            Ok(pdf) => {
+                let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
+                let mut outline = vec![];
+                walk_outline(pdf.bookmarks().root(), 0, &mut outline);
+                d.pdf = pdf;
+                d.pages = pages.clone();
+                d.disk.stamp = stamp;
+                d.disk.seen = None;
+                // Queued work was asked of the old document.
+                self.tiles.retain(|t| t.0 != id);
+                self.thumbs.retain(|t| t.0 != id);
+                self.texts.retain(|t| t.0 != id);
+                self.send(Res::Reloaded {
+                    id,
+                    info: DocInfo { pages, outline },
+                });
+            }
+            Err(err) => self.send(Res::ReloadFailed { id, err }),
+        }
+    }
+}
+
+fn open_error(e: PdfiumError) -> String {
+    match e {
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FormatError) => {
+            "This file isn't a PDF, or it is damaged.".into()
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FileError) => {
+            "This file couldn't be read.".into()
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::SecurityError) => {
+            "This PDF uses an encryption Pastel can't open.".into()
+        }
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
+            "This PDF now needs a different password.".into()
+        }
+        e => format!("Couldn't open this PDF ({e})."),
     }
 }
 
@@ -842,15 +995,63 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// LaTeX rewriting the open PDF: a half-written file is reported but never swapped in, the
+    /// finished file replaces the document (and renders), and our own Save is not reported.
+    #[test]
+    fn reloads_a_file_another_program_rewrote() {
+        if pdfium().is_err() {
+            return eprintln!("skipped: PDFium not available");
+        }
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+        let dir = std::env::temp_dir().join(format!("pastel-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("main.pdf");
+        std::fs::copy(corpus.join("tall_skinny.pdf"), &path).unwrap();
+
+        let waker = Waker {
+            ctx: egui::Context::default(),
+            viewports: Arc::new(Mutex::new(vec![])),
+        };
+        let (tx, rx) = spawn(waker);
+        let next = || rx.recv_timeout(Duration::from_secs(10)).expect("worker answered");
+        tx.send(Cmd::Open { id: 1, path: path.clone(), password: None }).unwrap();
+        let info = match next() {
+            Res::Opened { info, .. } => info,
+            Res::OpenFailed { err, .. } => panic!("not opened: {err}"),
+            _ => panic!("not opened"),
+        };
+        let before = info.pages.len();
+
+        std::fs::write(&path, b"%PDF-1.").unwrap(); // LaTeX mid-write
+        assert!(matches!(next(), Res::FileChanged { id: 1 }));
+        tx.send(Cmd::Reload { id: 1 }).unwrap();
+        assert!(matches!(next(), Res::ReloadFailed { id: 1, .. }));
+
+        std::fs::copy(corpus.join("mixed_sizes_rotate.pdf"), &path).unwrap();
+        assert!(matches!(next(), Res::FileChanged { id: 1 }));
+        tx.send(Cmd::Reload { id: 1 }).unwrap();
+        let Res::Reloaded { info, .. } = next() else { panic!("not reloaded") };
+        assert_ne!(info.pages.len(), before);
+        let key = TileKey { page: 0, q: 0, rot: 0, tx: 0, ty: 0, ver: 1 };
+        tx.send(Cmd::Tile { id: 1, key }).unwrap();
+        assert!(matches!(next(), Res::Tile { id: 1, .. }));
+
+        tx.send(Cmd::Save { id: 1, path: path.clone() }).unwrap();
+        assert!(matches!(next(), Res::Saved { id: 1, .. }));
+        assert!(rx.recv_timeout(SETTLE + WATCH_EVERY * 3).is_err(), "our own save was reported");
+
+        drop(tx);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Every file in tests/corpus (broken, encrypted, huge, tiny, rotated, multilingual, cyclic
     /// outlines, zero pages...) must open or fail cleanly, render, give text, take annotations and
     /// keep them through save + reopen. CI runs this on Linux, Windows and macOS.
     #[test]
     fn corpus_survives_everything() {
-        let Ok(p) = bind_pdfium() else {
+        let Ok(pdfium) = pdfium() else {
             return eprintln!("skipped: PDFium not available");
         };
-        let pdfium: &'static Pdfium = Box::leak(Box::new(p));
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
         let mut opened = 0;
         for entry in std::fs::read_dir(&dir).unwrap() {
@@ -879,7 +1080,7 @@ mod tests {
                 }
                 let _ = extract_text(&page, &pages[i]);
             }
-            let doc = Doc { pdf, pages, disk: (path.clone(), None) };
+            let doc = Doc { pdf, pages, disk: Disk::new(path.clone(), None, None) };
             if doc.pages.is_empty() {
                 continue;
             }
@@ -903,14 +1104,13 @@ mod tests {
     /// The highlighter's freehand marker is translucent ink: text must show through it.
     #[test]
     fn marker_ink_is_translucent() {
-        let Ok(p) = bind_pdfium() else {
+        let Ok(pdfium) = pdfium() else {
             return eprintln!("skipped: PDFium not available");
         };
-        let pdfium: &'static Pdfium = Box::leak(Box::new(p));
         let mut pdf = pdfium.create_new_pdf().unwrap();
         pdf.pages_mut().create_page_at_end(PdfPagePaperSize::a4()).unwrap();
         let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
-        let doc = Doc { pdf, pages, disk: (PathBuf::new(), None) };
+        let doc = Doc { pdf, pages, disk: Disk::new(PathBuf::new(), None, None) };
         let butter = crate::theme::HL[0].1; // #FFE98A: opaque blue channel 138
         let marker = Color32::from_rgba_unmultiplied(butter.r(), butter.g(), butter.b(), 110);
         let op = AnnotOp::Ink { strokes: vec![vec![pos2(100.0, 200.0), pos2(240.0, 200.0)]], color: marker, width: 14.0 };
@@ -946,17 +1146,16 @@ mod tests {
     /// deletes, and saves — the whole annotation path without a UI.
     #[test]
     fn annotate_and_save() {
-        let Ok(p) = bind_pdfium() else {
+        let Ok(pdfium) = pdfium() else {
             return eprintln!("skipped: PDFium not available");
         };
-        let pdfium: &'static Pdfium = Box::leak(Box::new(p));
         let src = Path::new("/usr/share/doc/asymptote/CAD.pdf");
         let Ok(bytes) = std::fs::read(src) else {
             return eprintln!("skipped: sample PDF missing");
         };
         let pdf = pdfium.load_pdf_from_byte_vec(bytes, None).unwrap();
         let pages: Vec<PageInfo> = pdf.pages().iter().map(|p| page_info(&p)).collect();
-        let doc = Doc { pdf, pages, disk: (PathBuf::new(), None) };
+        let doc = Doc { pdf, pages, disk: Disk::new(PathBuf::new(), None, None) };
         let hl = AnnotOp::Highlight {
             rects: vec![Rect::from_min_size(
                 pos2(100.0, 100.0),

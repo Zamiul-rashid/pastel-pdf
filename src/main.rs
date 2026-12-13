@@ -205,7 +205,7 @@ fn print_version() {
             }
         }
     }
-    let pdfium = if doc::bind_pdfium().is_ok() { "ok" } else { "not found" };
+    let pdfium = if doc::pdfium().is_ok() { "ok" } else { "not found" };
     println!("pastel-pdf {VERSION} (PDFium: {pdfium})");
 }
 

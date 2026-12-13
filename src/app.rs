@@ -37,6 +37,8 @@ pub struct Settings {
     cache_mb: u32,
     /// Use the OS title bar instead of window controls in the tab strip.
     system_titlebar: bool,
+    /// Reload a document when another program changes its file (e.g. LaTeX recompiling).
+    auto_reload: bool,
     #[serde(skip)]
     stats: bool,
 }
@@ -55,6 +57,7 @@ impl Default for Settings {
             max_fps: 120,
             cache_mb: 96,
             system_titlebar: false,
+            auto_reload: true,
             stats: false,
         }
     }
@@ -380,7 +383,9 @@ impl Shared {
                 .flat_map(|w| w.tabs.iter_mut())
                 .find(|t| t.id == id)
             {
-                if tab.on_result(r, ctx, &self.tx) {
+                if let Res::FileChanged { .. } = r {
+                    tab.file_changed(self.settings.auto_reload, &self.tx);
+                } else if tab.on_result(r, ctx, &self.tx) {
                     uploads += 1;
                 }
             }
@@ -1120,6 +1125,9 @@ fn shortcuts(
     let Some(tab) = win.tab() else { return };
     if sc(cmd, Key::F) {
         tab.open_find();
+    }
+    if sc(Modifiers::NONE, Key::F5) || sc(cmd, Key::R) {
+        tab.reload_now(&tx);
     }
     if sc(cs, Key::S) {
         if let Some(p) = rfd::FileDialog::new()
@@ -2272,6 +2280,13 @@ fn settings_body(ui: &mut Ui, settings: &mut Settings, panel: &mut SettingsPanel
         });
     });
 
+    group_title(ui, "Files", pal);
+    card(ui, pal, |ui| {
+        row(ui, "Reload when the file changes", pal, |ui| {
+            toggle(ui, &mut settings.auto_reload, pal);
+        });
+    });
+
     group_title(ui, "Performance", pal);
     card(ui, pal, |ui| {
         ui.label(RichText::new("Frame rate limit").size(13.5).color(pal.text));
@@ -2399,6 +2414,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Ctrl+] / Ctrl+[", "Rotate"),
     ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
     ("Ctrl+S", "Save (Shift: save as)"),
+    ("F5, Ctrl+R", "Reload from disk"),
     ("Middle-drag", "Pan"),
     ("F12", "Frame-time overlay"),
 ];
