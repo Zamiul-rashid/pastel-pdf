@@ -1971,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "pastel"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "crossbeam-channel",
  "eframe",
